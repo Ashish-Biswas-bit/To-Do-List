@@ -1,0 +1,3120 @@
+"""Modern CustomTkinter desktop application for academic planning."""
+
+from __future__ import annotations
+
+import logging
+import os
+import threading
+import calendar as month_calendar
+from concurrent.futures import Future, ThreadPoolExecutor
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from tkinter import filedialog
+from typing import Any, Protocol
+
+import customtkinter as ctk
+import pystray
+from PIL import Image, ImageDraw
+from tkcalendar import Calendar, DateEntry
+
+import ai_planner
+import database
+from ui_components import (
+    CATEGORY_COLORS,
+    WEEKDAY_COLORS,
+    Sidebar,
+    create_badge,
+    create_card,
+    create_page_header,
+    create_priority_badge,
+)
+from scheduler_voice import VoiceNotifier
+
+
+APP_TITLE = "Smart To-Do and Study Planner"
+PAGE_NAMES = (
+    "Weekly Routine",
+    "Dashboard",
+    "Add/Edit Schedule",
+    "All Tasks",
+    "AI Study Schedule",
+    "Settings",
+)
+LOGGER = logging.getLogger(__name__)
+
+
+class _TrayIcon(Protocol):
+    def run(self) -> None: ...
+
+    def stop(self) -> None: ...
+
+
+WEEKLY_TIME_SLOTS = (
+    ("09:30", "10:20", "09:30 AM -\n10:20 AM"),
+    ("10:20", "11:10", "10:20 AM -\n11:10 AM"),
+    ("11:20", "12:10", "11:20 AM -\n12:10 PM"),
+    ("12:10", "13:00", "12:10 PM -\n01:00 PM"),
+    ("13:40", "14:30", "01:40 PM -\n02:30 PM"),
+    ("14:30", "15:20", "02:30 PM -\n03:20 PM"),
+)
+SCHEDULE_CATEGORIES = {
+    "Class": "class",
+    "Study": "study",
+    "Assignment": "assignment",
+    "Project / Work": "project",
+    "Exam / Deadline": "exam",
+    "Personal": "personal",
+}
+SCHEDULE_RECURRENCES = (
+    "One-time (Specific Date)",
+    "Every Week",
+    "Daily",
+    "Custom Days",
+)
+SCHEDULE_DAY_NAMES = (
+    "Saturday",
+    "Sunday",
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+)
+
+
+class _TimeInput:
+    """A compact editable 12-hour time selector backed by 24-hour values."""
+
+    HOURS = tuple(f"{hour:02d}" for hour in range(1, 13))
+    MINUTES = tuple(f"{minute:02d}" for minute in range(0, 60, 5))
+
+    def __init__(self, parent: ctk.CTkFrame, value: str, title: str = "") -> None:
+        self.widget = ctk.CTkFrame(parent, fg_color="transparent")
+        row_offset = 0
+        if title:
+            ctk.CTkLabel(
+                self.widget,
+                text=title,
+                font=ctk.CTkFont(size=9, weight="bold"),
+            ).grid(row=0, column=0, columnspan=3, sticky="w", padx=2)
+            row_offset = 1
+        controls = (
+            ("HOUR", ctk.CTkOptionMenu(self.widget, values=list(self.HOURS), width=54)),
+            (
+                "MINUTE",
+                ctk.CTkComboBox(
+                    self.widget, values=list(self.MINUTES), width=64, state="normal"
+                ),
+            ),
+            ("AM/PM", ctk.CTkOptionMenu(self.widget, values=["AM", "PM"], width=68)),
+        )
+        self.hour = controls[0][1]
+        self.minute = controls[1][1]
+        self.period = controls[2][1]
+        for column, (label, control) in enumerate(controls):
+            ctk.CTkLabel(
+                self.widget,
+                text=label,
+                font=ctk.CTkFont(size=8, weight="bold"),
+                text_color=("gray48", "gray62"),
+            ).grid(row=row_offset, column=column, padx=2, sticky="w")
+            control.grid(
+                row=row_offset + 1, column=column, padx=2, pady=(1, 0), sticky="ew"
+            )
+        for column in range(3):
+            self.widget.grid_columnconfigure(column, weight=1)
+        self.set_time(value)
+
+    def get(self) -> str:
+        hour = int(self.hour.get())
+        minute_text = self.minute.get().strip()
+        if not minute_text.isdigit():
+            raise ValueError("Minutes must be between 00 and 59.")
+        minute = int(minute_text)
+        if not 0 <= minute <= 59:
+            raise ValueError("Minutes must be between 00 and 59.")
+        hour_24 = hour % 12 + (12 if self.period.get() == "PM" else 0)
+        return f"{hour_24:02d}:{minute:02d}"
+
+    def set_time(self, value: str) -> None:
+        parsed = datetime.strptime(value.strip(), "%H:%M")
+        hour_24 = parsed.hour
+        self.hour.set(f"{(hour_24 - 1) % 12 + 1:02d}")
+        self.minute.set(f"{parsed.minute:02d}")
+        self.period.set("PM" if hour_24 >= 12 else "AM")
+
+    def configure(self, *, state: str) -> None:
+        self.hour.configure(state=state)
+        self.minute.configure(state=state)
+        self.period.configure(state=state)
+
+    def pack(self, **kwargs: Any) -> None:
+        self.widget.pack(**kwargs)
+
+    def grid(self, **kwargs: Any) -> None:
+        self.widget.grid(**kwargs)
+
+
+class StudyPlannerApp:
+    def __init__(self) -> None:
+        ctk.set_appearance_mode("System")
+        ctk.set_default_color_theme("blue")
+        self.root = ctk.CTk()
+        self.root.title(APP_TITLE)
+        self.root.geometry("1360x720")
+        self.root.minsize(1000, 640)
+        self.root.protocol("WM_DELETE_WINDOW", self.hide_to_tray)
+        self.root.bind("<Unmap>", self._on_minimize)
+        self.executor = ThreadPoolExecutor(max_workers=3, thread_name_prefix="study-planner")
+        self.selected_day = date.today()
+        self.active_page = "Dashboard"
+        self._closing = False
+        self._editing_task_id: int | None = None
+        self._schedule_revision = 0
+        self._schedule_lock = threading.Lock()
+        self._tray_icon: _TrayIcon | None = None
+        self._tray_thread: threading.Thread | None = None
+        self._class_edit_id: int | None = None
+        self._task_edit_id: int | None = None
+        self._schedule_edit_id: int | None = None
+        self._schedule_edit_task_id: int | None = None
+        self._schedule_edit_day: date | None = None
+        self._edit_return_page: str | None = None
+        self._alarm_popup: ctk.CTkToplevel | None = None
+        self._alarm_title_label: ctk.CTkLabel | None = None
+        self._alarm_detail_label: ctk.CTkLabel | None = None
+        self._class_filter = "All"
+        self._note_targets: dict[str, tuple[str, int | None]] = {}
+
+        database.initialize_database()
+        self.settings = database.get_settings()
+        ctk.set_appearance_mode(self.settings.get("appearance", "System"))
+        self._build_shell()
+        self._build_weekly_routine_page()
+        self._build_dashboard()
+        self._build_calendar_page()
+        self._build_tasks_page()
+        self._build_schedule_page()
+        self._build_settings_page()
+        self.notifier = VoiceNotifier(
+            on_event=self._on_reminder,
+            on_alarm=self._show_alarm_popup,
+        )
+        self.notifier.start()
+        self.navigate("Weekly Routine")
+        self.refresh_all()
+        if database.get_tasks(include_done=False):
+            self.root.after(350, lambda: self.generate_schedule(automatic=True))
+        self.root.after(60_000, self._refresh_clock)
+
+    def _build_shell(self) -> None:
+        self.root.grid_rowconfigure(0, weight=1)
+        self.root.grid_columnconfigure(1, weight=1)
+        self.sidebar = Sidebar(self.root, self.navigate)
+        self.sidebar.grid(row=0, column=0, sticky="ns")
+        self.main_area = ctk.CTkFrame(self.root, corner_radius=0, fg_color="transparent")
+        self.main_area.grid(row=0, column=1, sticky="nsew")
+        self.main_area.grid_columnconfigure(0, weight=1)
+        self.main_area.grid_rowconfigure(1, weight=1)
+
+        self.topbar = ctk.CTkFrame(self.main_area, height=42, corner_radius=0)
+        self.topbar.configure(fg_color="#141E30")
+        self.topbar.grid(row=0, column=0, sticky="ew")
+        self.topbar.grid_columnconfigure(0, weight=1)
+        self.topbar.grid_propagate(False)
+        self.page_title = ctk.CTkLabel(
+            self.topbar,
+            text="Weekly Routine",
+            text_color="#F8FAFC",
+            font=ctk.CTkFont(size=15, weight="bold"),
+        )
+        self.page_title.grid(row=0, column=0, padx=20, pady=6, sticky="w")
+        self.clock_label = ctk.CTkLabel(
+            self.topbar, text="", text_color=("#CBD5E1", "#CBD5E1")
+        )
+        self.clock_label.grid(row=0, column=1, padx=(8, 14))
+        self.theme_menu = ctk.CTkOptionMenu(
+            self.topbar,
+            values=["System", "Dark", "Light"],
+            width=88,
+            command=self._set_theme,
+        )
+        self.theme_menu.set(self.settings.get("appearance", "System"))
+        self.theme_menu.grid(row=0, column=2, padx=(4, 16), pady=5)
+
+        self.page_host = ctk.CTkFrame(self.main_area, fg_color="transparent")
+        self.page_host.grid(row=1, column=0, sticky="nsew", padx=18, pady=(8, 10))
+        self.page_host.grid_rowconfigure(0, weight=1)
+        self.page_host.grid_columnconfigure(0, weight=1)
+        self.pages: dict[str, ctk.CTkFrame] = {}
+        self.clock_label.configure(text=datetime.now().strftime("%A, %B %d"))
+
+    def _new_page(self, name: str) -> ctk.CTkFrame:
+        page = ctk.CTkFrame(self.page_host, fg_color="transparent")
+        page.grid(row=0, column=0, sticky="nsew")
+        page.grid_remove()
+        self.pages[name] = page
+        return page
+
+    def navigate(self, name: str) -> None:
+        if not hasattr(self, "pages"):
+            return
+        if name not in self.pages:
+            return
+        for page in self.pages.values():
+            page.grid_remove()
+        self.pages[name].grid()
+        self.sidebar.set_active(name)
+        self.active_page = name
+        self.page_title.configure(text=name)
+        if name == "Weekly Routine":
+            self._refresh_weekly_routine()
+        if name == "Add/Edit Schedule":
+            self._refresh_calendar()
+        if name == "All Tasks":
+            self._refresh_classes()
+
+    def _build_weekly_routine_page(self) -> None:
+        page = self._new_page("Weekly Routine")
+        page.grid_columnconfigure(0, weight=1)
+        page.grid_rowconfigure(1, weight=1)
+        controls = create_card(page, height=48)
+        controls.grid(row=0, column=0, sticky="ew", pady=(0, 7))
+        controls.grid_propagate(False)
+        ctk.CTkLabel(
+            controls,
+            text="Weekly routine",
+            font=ctk.CTkFont(size=18, weight="bold"),
+        ).pack(side="left", padx=(12, 16), pady=5)
+        ctk.CTkLabel(controls, text="Week of").pack(side="left", padx=(0, 6), pady=5)
+        self.routine_week_date = DateEntry(controls, date_pattern="yyyy-mm-dd", width=12)
+        self.routine_week_date.set_date(date.today())
+        self.routine_week_date.pack(side="left", padx=3, pady=4)
+        self.routine_week_date.bind(
+            "<<DateEntrySelected>>", lambda _event: self._refresh_weekly_routine()
+        )
+        ctk.CTkButton(
+            controls,
+            text="+ Add schedule block",
+            command=lambda: self._edit_class(None),
+            height=30,
+        ).pack(side="right", padx=10, pady=5)
+        ctk.CTkLabel(
+            controls,
+            text="Saturday – Friday",
+            text_color=("gray45", "gray65"),
+            font=ctk.CTkFont(size=10),
+        ).pack(side="right", padx=10, pady=5)
+        self.weekly_grid = ctk.CTkFrame(page, fg_color="transparent")
+        self.weekly_grid.grid(row=1, column=0, sticky="nsew")
+        self.weekly_grid.bind("<Configure>", self._on_weekly_grid_configure)
+        self._weekly_grid_width = 0
+        self._weekly_resize_after: str | None = None
+
+    def _on_weekly_grid_configure(self, event: Any) -> None:
+        width = int(event.width)
+        if self._closing or abs(width - self._weekly_grid_width) < 32:
+            return
+        self._weekly_grid_width = width
+        if self._weekly_resize_after is not None:
+            self.root.after_cancel(self._weekly_resize_after)
+        self._weekly_resize_after = self.root.after(
+            120, self._refresh_weekly_routine
+        )
+
+    def _build_dashboard(self) -> None:
+        page = self._new_page("Dashboard")
+        for column in range(3):
+            page.grid_columnconfigure(column, weight=1, uniform="kpi")
+        page.grid_rowconfigure(3, weight=1)
+        create_page_header(
+            page,
+            "Good to see you",
+            "Your academic week, at a glance.",
+        ).grid(row=0, column=0, columnspan=3, sticky="ew", pady=(1, 17))
+
+        self.kpi_pending = self._create_kpi(page, "PENDING TASKS", "0", "Tasks to keep moving", 1, 0)
+        self.kpi_upcoming = self._create_kpi(page, "UPCOMING DEADLINES", "0", "Due in the next 14 days", 1, 1)
+        self.kpi_goal = create_card(page)
+        self.kpi_goal.grid(row=1, column=2, sticky="nsew", padx=(6, 0), pady=(0, 13))
+        ctk.CTkLabel(
+            self.kpi_goal,
+            text="TODAY'S STUDY GOAL",
+            text_color=("gray48", "gray62"),
+            font=ctk.CTkFont(size=10, weight="bold"),
+        ).pack(anchor="w", padx=17, pady=(14, 2))
+        self.goal_text = ctk.CTkLabel(
+            self.kpi_goal, text="0 / 120 min", font=ctk.CTkFont(size=20, weight="bold")
+        )
+        self.goal_text.pack(anchor="w", padx=17, pady=(0, 7))
+        self.goal_bar = ctk.CTkProgressBar(self.kpi_goal, height=7, progress_color="#5794df")
+        self.goal_bar.pack(fill="x", padx=17, pady=(0, 15))
+
+        self.focus_card = create_card(page)
+        self.focus_card.grid(row=2, column=0, columnspan=3, sticky="ew", pady=(0, 13))
+        self.focus_card.configure(fg_color=("#f3f7ff", "#172638"), border_color=("#d7e5f7", "#2b4664"))
+        ctk.CTkLabel(
+            self.focus_card,
+            text="✦   WHAT SHOULD I DO TODAY",
+            text_color=("#3f70a8", "#91bdf0"),
+            font=ctk.CTkFont(size=10, weight="bold"),
+        ).pack(anchor="w", padx=19, pady=(15, 5))
+        self.focus_title = ctk.CTkLabel(
+            self.focus_card,
+            text="Add a task to get your next best action.",
+            font=ctk.CTkFont(size=19, weight="bold"),
+            anchor="w",
+        )
+        self.focus_title.pack(anchor="w", padx=19, pady=(0, 3))
+        self.focus_subtitle = ctk.CTkLabel(
+            self.focus_card, text="", text_color=("gray45", "gray65"), anchor="w"
+        )
+        self.focus_subtitle.pack(anchor="w", padx=19, pady=(0, 14))
+
+        timeline = create_card(page)
+        timeline.grid(row=3, column=0, columnspan=3, sticky="nsew")
+        timeline.grid_rowconfigure(1, weight=1)
+        timeline.grid_columnconfigure(0, weight=1)
+        header = ctk.CTkFrame(timeline, fg_color="transparent")
+        header.grid(row=0, column=0, sticky="ew", padx=17, pady=(14, 5))
+        ctk.CTkLabel(
+            header, text="Today's timeline", font=ctk.CTkFont(size=16, weight="bold")
+        ).pack(side="left")
+        ctk.CTkButton(
+            header,
+            text="Open calendar",
+            height=28,
+            width=110,
+            fg_color="transparent",
+            border_width=1,
+            text_color=("gray25", "gray80"),
+            command=lambda: self.navigate("Weekly Routine"),
+        ).pack(side="right")
+        self.dashboard_timeline = ctk.CTkScrollableFrame(
+            timeline, fg_color="transparent", height=250
+        )
+        self.dashboard_timeline.grid(row=1, column=0, sticky="nsew", padx=12, pady=(0, 10))
+        self.dashboard_timeline.grid_columnconfigure(0, weight=1)
+
+    @staticmethod
+    def _create_kpi(
+        parent: ctk.CTkFrame, label: str, value: str, hint: str, row: int, column: int
+    ) -> ctk.CTkLabel:
+        card = create_card(parent)
+        card.grid(row=row, column=column, sticky="nsew", padx=(0, 6), pady=(0, 13))
+        ctk.CTkLabel(
+            card, text=label, text_color=("gray48", "gray62"),
+            font=ctk.CTkFont(size=10, weight="bold"),
+        ).pack(anchor="w", padx=17, pady=(14, 1))
+        count = ctk.CTkLabel(card, text=value, font=ctk.CTkFont(size=26, weight="bold"))
+        count.pack(anchor="w", padx=17)
+        ctk.CTkLabel(
+            card, text=hint, text_color=("gray48", "gray62"),
+            font=ctk.CTkFont(size=11),
+        ).pack(anchor="w", padx=17, pady=(0, 13))
+        return count
+
+    def _build_calendar_page(self) -> None:
+        page = self._new_page("Add/Edit Schedule")
+        page.grid_columnconfigure(0, weight=4)
+        page.grid_columnconfigure(1, weight=5)
+        page.grid_rowconfigure(1, weight=1)
+        create_page_header(
+            page,
+            "Universal task & schedule manager",
+            "Plan classes, study sessions, projects, deadlines, and personal tasks.",
+        ).grid(row=0, column=0, columnspan=2, sticky="ew", pady=(1, 15))
+
+        calendar_card = create_card(page)
+        calendar_card.grid(row=1, column=0, sticky="nsew", padx=(0, 8))
+        ctk.CTkLabel(
+            calendar_card, text="Academic calendar", font=ctk.CTkFont(size=15, weight="bold")
+        ).pack(anchor="w", padx=16, pady=(14, 5))
+        self.calendar = Calendar(
+            calendar_card,
+            selectmode="day",
+            date_pattern="yyyy-mm-dd",
+            firstweekday="monday",
+            showweeknumbers=False,
+            background="#ffffff",
+            foreground="#24364b",
+            headersbackground="#eef3f8",
+            headersforeground="#52657b",
+            selectbackground="#3379c6",
+            normalbackground="#ffffff",
+            weekendbackground="#f7f9fc",
+            bordercolor="#e2e8ef",
+        )
+        self.calendar.pack(fill="x", padx=11, pady=(0, 12))
+        self._style_calendar()
+        self.calendar.bind("<<CalendarSelected>>", self._calendar_selected)
+        self.calendar.bind("<<CalendarMonthChanged>>", lambda _event: self._refresh_calendar())
+        self.day_events_card = create_card(calendar_card)
+        self.day_events_card.pack(fill="both", expand=True, padx=11, pady=(0, 12))
+        self.day_events_header = ctk.CTkLabel(
+            self.day_events_card, text="", font=ctk.CTkFont(size=14, weight="bold")
+        )
+        self.day_events_header.pack(anchor="w", padx=13, pady=(11, 3))
+        self.day_events_list = ctk.CTkScrollableFrame(
+            self.day_events_card, fg_color="transparent", height=150
+        )
+        self.day_events_list.pack(fill="both", expand=True, padx=5, pady=(0, 7))
+
+        routine_column = ctk.CTkFrame(page, fg_color="transparent")
+        routine_column.grid(row=1, column=1, sticky="nsew", padx=(8, 0))
+        routine_column.grid_columnconfigure(0, weight=1)
+        routine_column.grid_rowconfigure(2, weight=1)
+        class_card = create_card(routine_column)
+        class_card.grid(row=0, column=0, sticky="ew", pady=(0, 8))
+        self._build_class_form(class_card)
+        notes_card = create_card(routine_column)
+        notes_card.grid(row=1, column=0, sticky="ew", pady=(0, 8))
+        self._build_note_form(notes_card)
+        self.notes_list_card = create_card(routine_column)
+        self.notes_list_card.grid(row=2, column=0, sticky="nsew")
+        ctk.CTkLabel(
+            self.notes_list_card,
+            text="Notes & sub-tasks",
+            font=ctk.CTkFont(size=14, weight="bold"),
+        ).pack(anchor="w", padx=13, pady=(10, 2))
+        self.notes_list = ctk.CTkScrollableFrame(
+            self.notes_list_card, fg_color="transparent", height=125
+        )
+        self.notes_list.pack(fill="both", expand=True, padx=5, pady=(0, 6))
+
+    def _build_class_form(self, parent: ctk.CTkFrame) -> None:
+        ctk.CTkLabel(
+            parent,
+            text="Add / edit scheduled item",
+            font=ctk.CTkFont(size=14, weight="bold"),
+        ).grid(row=0, column=0, columnspan=6, padx=12, pady=(9, 2), sticky="w")
+        self.class_course = ctk.CTkEntry(
+            parent,
+            placeholder_text="e.g., Compiler Design / Finish AI Assignment / Client Meeting",
+        )
+        self.class_course.grid(
+            row=1, column=0, columnspan=6, padx=10, pady=4, sticky="ew"
+        )
+        for column, label in ((0, "CATEGORY"), (1, "PRIORITY"), (2, "RECURRENCE")):
+            ctk.CTkLabel(
+                parent,
+                text=label,
+                text_color=("gray48", "gray62"),
+                font=ctk.CTkFont(size=9, weight="bold"),
+            ).grid(row=2, column=column, padx=6, pady=(2, 0), sticky="w")
+        self.class_category = ctk.CTkOptionMenu(
+            parent,
+            values=list(SCHEDULE_CATEGORIES),
+            width=145,
+            command=self._update_schedule_context,
+        )
+        self.class_category.set("Class")
+        self.class_category.grid(row=3, column=0, padx=4, pady=3, sticky="w")
+        self.class_priority = ctk.CTkOptionMenu(
+            parent, values=list(database.PRIORITIES), width=106
+        )
+        self.class_priority.set("Medium")
+        self.class_priority.grid(row=3, column=1, padx=4, pady=3, sticky="w")
+        self.class_category_badge = ctk.CTkLabel(
+            parent,
+            text="CLASS",
+            corner_radius=7,
+            font=ctk.CTkFont(size=9, weight="bold"),
+            padx=7,
+            pady=3,
+        )
+        self.class_category_badge.grid(row=3, column=4, padx=4, pady=3, sticky="w")
+        self.class_recurrence = ctk.CTkOptionMenu(
+            parent,
+            values=list(SCHEDULE_RECURRENCES),
+            width=172,
+            command=self._toggle_schedule_date,
+        )
+        self.class_recurrence.set("Every Week")
+        self.class_recurrence.grid(
+            row=3, column=2, columnspan=2, padx=4, pady=3, sticky="w"
+        )
+        self.class_context = ctk.CTkEntry(
+            parent, placeholder_text="Instructor & Room · e.g., Tasin Sir · Room 302"
+        )
+        self.class_context.grid(
+            row=4, column=0, columnspan=6, padx=10, pady=4, sticky="ew"
+        )
+        recurrence_controls = ctk.CTkFrame(parent, fg_color="transparent")
+        recurrence_controls.grid(
+            row=5, column=0, columnspan=6, padx=7, pady=3, sticky="ew"
+        )
+        self.class_day = ctk.CTkOptionMenu(
+            recurrence_controls, values=list(SCHEDULE_DAY_NAMES), width=122
+        )
+        self.class_day.set(SCHEDULE_DAY_NAMES[date.today().weekday() - 5]
+                           if date.today().weekday() >= 5
+                           else SCHEDULE_DAY_NAMES[date.today().weekday() + 2])
+        self.class_day.pack(side="left", padx=3)
+        self.class_specific_date = DateEntry(
+            recurrence_controls, date_pattern="yyyy-mm-dd", width=12, state="disabled"
+        )
+        self.class_specific_date.set_date(
+            self.calendar.selection_get() or date.today()
+        )
+        self.class_specific_date.pack(side="left", padx=3)
+        self.class_submission_label = ctk.CTkLabel(
+            recurrence_controls,
+            text="Submission Date",
+            font=ctk.CTkFont(size=11, weight="bold"),
+        )
+        self.class_no_deadline = ctk.BooleanVar(value=False)
+        self.class_no_deadline_checkbox = ctk.CTkCheckBox(
+            recurrence_controls,
+            text="No deadline",
+            variable=self.class_no_deadline,
+            command=self._toggle_task_deadline,
+            width=100,
+            checkbox_width=16,
+            checkbox_height=16,
+            font=ctk.CTkFont(size=10),
+        )
+        self.custom_days_frame = ctk.CTkFrame(
+            recurrence_controls, fg_color="transparent"
+        )
+        self.class_custom_day_vars: dict[str, ctk.BooleanVar] = {}
+        for day_name in SCHEDULE_DAY_NAMES:
+            variable = ctk.BooleanVar(value=False)
+            self.class_custom_day_vars[day_name] = variable
+            ctk.CTkCheckBox(
+                self.custom_days_frame,
+                text=day_name[:3],
+                variable=variable,
+                width=43,
+                checkbox_width=16,
+                checkbox_height=16,
+                font=ctk.CTkFont(size=10),
+            ).pack(side="left", padx=1)
+
+        self.class_time_row = ctk.CTkFrame(parent, fg_color="transparent")
+        self.class_time_row.grid(
+            row=6, column=0, columnspan=6, padx=7, pady=3, sticky="ew"
+        )
+        self.class_start = _TimeInput(
+            self.class_time_row, "09:30", title="START TIME"
+        )
+        self.class_start.pack(side="left", padx=3)
+        self.class_end = _TimeInput(
+            self.class_time_row, "10:20", title="END TIME"
+        )
+        self.class_end.pack(side="left", padx=3)
+        self.class_all_day = ctk.BooleanVar(value=False)
+        self.class_all_day_checkbox = ctk.CTkCheckBox(
+            self.class_time_row,
+            text="All-day / Flexible time",
+            variable=self.class_all_day,
+            command=self._toggle_flexible_time,
+            font=ctk.CTkFont(size=11),
+        )
+        self.class_all_day_checkbox.pack(side="left", padx=(8, 3))
+
+        actions = ctk.CTkFrame(parent, fg_color="transparent")
+        actions.grid(row=7, column=0, columnspan=6, padx=10, pady=(2, 8), sticky="ew")
+        self.class_save_button = ctk.CTkButton(
+            actions,
+            text="+ Add Schedule",
+            width=130,
+            command=self._save_class,
+        )
+        self.class_save_button.pack(side="right", padx=(4, 0))
+        self.class_cancel_button = ctk.CTkButton(
+            actions,
+            text="Cancel",
+            width=72,
+            fg_color=("gray70", "gray30"),
+            hover_color=("gray60", "gray40"),
+            command=self._cancel_class_edit,
+        )
+        self.class_cancel_button.pack(side="right", padx=4)
+        self.class_cancel_button.pack_forget()
+        self._update_schedule_context("Class")
+        self._toggle_schedule_date("Every Week")
+        for column in range(6):
+            parent.grid_columnconfigure(column, weight=1 if column in (0, 5) else 0)
+
+    def _toggle_schedule_date(self, recurrence: str) -> None:
+        is_assignment = self.class_category.get() == "Assignment"
+        is_one_time = recurrence == "One-time (Specific Date)"
+        self.class_specific_date.configure(
+            state="normal" if is_one_time else "disabled"
+        )
+        self.class_day.configure(
+            state="normal" if recurrence == "Every Week" else "disabled"
+        )
+        self.class_day.pack_forget()
+        self.class_specific_date.pack_forget()
+        self.class_submission_label.pack_forget()
+        self.custom_days_frame.pack_forget()
+        if is_one_time:
+            if is_assignment:
+                self.class_submission_label.pack(side="left", padx=(4, 2))
+            self.class_specific_date.pack(side="left", padx=3)
+        elif not is_assignment and recurrence == "Every Week":
+            self.class_day.pack(side="left", padx=3)
+        elif not is_assignment and recurrence == "Custom Days":
+            self.custom_days_frame.pack(side="left", padx=3)
+        if (
+            is_one_time
+            and not is_assignment
+            and self.class_category.get() != "Class"
+        ):
+            self.class_no_deadline_checkbox.pack(side="left", padx=4)
+        else:
+            self.class_no_deadline_checkbox.pack_forget()
+            self.class_no_deadline.set(False)
+        self._toggle_task_deadline()
+        self._sync_class_time_state()
+
+    def _update_schedule_context(self, category: str) -> None:
+        light, dark, accent = CATEGORY_COLORS.get(
+            category, ("#edf0f4", "#404a58", "#9aa5b1")
+        )
+        self.class_category_badge.configure(
+            text=category.upper(),
+            fg_color=(light, dark),
+            text_color=(accent, "#ffffff"),
+        )
+        if category == "Class":
+            placeholder = "Instructor & Room · e.g., Tasin Sir · Room 302"
+        elif category == "Assignment":
+            placeholder = (
+                "Course / Submission Details · e.g., Compiler Design Lab Report - "
+                "Submit on Portal"
+            )
+        else:
+            placeholder = {
+                "Study": "Description / Goal · e.g., Complete Chapter 4 notes",
+                "Project / Work": "Description / Goal · e.g., Prepare UI prototype",
+                "Exam / Deadline": "Description / Goal · e.g., Submit final report",
+                "Personal": "Description / Goal · e.g., Pick up groceries",
+            }.get(category, "Description / Goal")
+        self.class_context.configure(placeholder_text=placeholder)
+        if category == "Assignment":
+            self.class_recurrence.set("One-time (Specific Date)")
+            self.class_recurrence.configure(state="disabled")
+            self.class_no_deadline.set(False)
+            self.class_all_day.set(False)
+            self.class_time_row.grid_remove()
+        else:
+            self.class_recurrence.configure(state="normal")
+            self.class_time_row.grid()
+        if category == "Class" and self.class_no_deadline.get():
+            self.class_no_deadline.set(False)
+        self._toggle_schedule_date(self.class_recurrence.get())
+
+    def _toggle_flexible_time(self) -> None:
+        if not self.class_all_day.get() and self.class_no_deadline.get():
+            self.class_no_deadline.set(False)
+            self._toggle_task_deadline()
+        self._sync_class_time_state()
+
+    def _toggle_task_deadline(self) -> None:
+        is_one_time = (
+            self.class_recurrence.get() == "One-time (Specific Date)"
+        )
+        self.class_specific_date.configure(
+            state="normal" if is_one_time and not self.class_no_deadline.get() else "disabled"
+        )
+        if self.class_no_deadline.get():
+            self.class_all_day.set(True)
+        self._sync_class_time_state()
+
+    def _sync_class_time_state(self) -> None:
+        state = "disabled" if self.class_all_day.get() else "normal"
+        self.class_start.configure(state=state)
+        self.class_end.configure(state=state)
+
+    def _build_note_form(self, parent: ctk.CTkFrame) -> None:
+        ctk.CTkLabel(
+            parent,
+            text="Quick Note / Sub-task",
+            font=ctk.CTkFont(size=14, weight="bold"),
+        ).pack(anchor="w", padx=12, pady=(9, 3))
+        row = ctk.CTkFrame(parent, fg_color="transparent")
+        row.pack(fill="x", padx=8, pady=(0, 9))
+        self.note_class = ctk.CTkOptionMenu(row, values=["General"], width=180)
+        self.note_class.pack(side="left", padx=4)
+        self.note_entry = ctk.CTkEntry(
+            row, placeholder_text="Add a reminder, note, or checklist item…"
+        )
+        self.note_entry.pack(side="left", fill="x", expand=True, padx=4)
+        ctk.CTkButton(row, text="Save note", width=85, command=self._save_note).pack(
+            side="left", padx=4
+        )
+
+    def _build_tasks_page(self) -> None:
+        page = self._new_page("All Tasks")
+        page.grid_columnconfigure(0, weight=1)
+        page.grid_rowconfigure(2, weight=1)
+        create_page_header(
+            page,
+            "All tasks",
+            "Manage every saved class, assignment, study block, and personal task.",
+        ).grid(row=0, column=0, sticky="ew", pady=(1, 14))
+        toolbar = ctk.CTkFrame(page, fg_color="transparent")
+        toolbar.grid(row=1, column=0, sticky="ew", pady=(0, 10))
+        filter_bar = ctk.CTkFrame(toolbar, fg_color="transparent")
+        filter_bar.pack(side="left")
+        self.class_filter_buttons: dict[str, ctk.CTkButton] = {}
+        for label, width in (
+            ("All", 48),
+            ("Class", 60),
+            ("Assignment", 88),
+            ("Study", 62),
+            ("Project", 70),
+            ("Exam", 60),
+            ("Personal", 75),
+        ):
+            button = ctk.CTkButton(
+                filter_bar,
+                text=label,
+                width=width,
+                height=29,
+                corner_radius=8,
+                command=lambda selected=label: self._set_class_filter(selected),
+            )
+            button.pack(side="left", padx=2)
+            self.class_filter_buttons[label] = button
+        ctk.CTkButton(
+            toolbar,
+            text="+ Add schedule",
+            width=125,
+            command=lambda: self.navigate("Add/Edit Schedule"),
+        ).pack(side="right", padx=(8, 0))
+        self.all_tasks_search = ctk.CTkEntry(
+            toolbar, placeholder_text="Search scheduled items…", width=230
+        )
+        self.all_tasks_search.pack(side="right", fill="x", padx=5)
+        self.all_tasks_search.bind(
+            "<KeyRelease>", lambda _event: self._refresh_classes()
+        )
+        self.class_list = ctk.CTkScrollableFrame(page, fg_color="transparent")
+        self.class_list.grid(row=2, column=0, sticky="nsew")
+        self.class_list.grid_columnconfigure(0, weight=1)
+
+    def _build_schedule_page(self) -> None:
+        page = self._new_page("AI Study Schedule")
+        page.grid_columnconfigure(0, weight=1)
+        page.grid_rowconfigure(2, weight=1)
+        create_page_header(
+            page, "AI study schedule", "Build focused study blocks around your weekly classes."
+        ).grid(row=0, column=0, sticky="ew", pady=(1, 14))
+        controls = create_card(page)
+        controls.grid(row=1, column=0, sticky="ew", pady=(0, 13))
+        ctk.CTkLabel(controls, text="Plan date", text_color=("gray40", "gray65")).pack(
+            side="left", padx=(15, 7), pady=13
+        )
+        self.schedule_date = DateEntry(controls, date_pattern="yyyy-mm-dd", width=12)
+        self.schedule_date.set_date(date.today())
+        self.schedule_date.pack(side="left", padx=4)
+        ctk.CTkLabel(controls, text="Study hours", text_color=("gray40", "gray65")).pack(
+            side="left", padx=(15, 6)
+        )
+        self.study_start = ctk.CTkEntry(controls, width=78)
+        self.study_start.insert(0, self.settings.get("study_start", "16:00"))
+        self.study_start.pack(side="left", padx=4)
+        ctk.CTkLabel(controls, text="to").pack(side="left", padx=2)
+        self.study_end = ctk.CTkEntry(controls, width=78)
+        self.study_end.insert(0, self.settings.get("study_end", "22:00"))
+        self.study_end.pack(side="left", padx=4)
+        self.generate_button = ctk.CTkButton(
+            controls, text="✦  Generate AI Schedule", command=self.generate_schedule
+        )
+        self.generate_button.pack(side="left", padx=13)
+        self.schedule_status = ctk.CTkLabel(
+            controls, text="AI-assisted when configured · offline-ready", text_color=("gray45", "gray65")
+        )
+        self.schedule_status.pack(side="left", padx=5)
+        self.schedule_list = ctk.CTkScrollableFrame(page, fg_color="transparent")
+        self.schedule_list.grid(row=2, column=0, sticky="nsew")
+        self.schedule_list.grid_columnconfigure(0, weight=1)
+
+    def _build_settings_page(self) -> None:
+        page = self._new_page("Settings")
+        page.grid_columnconfigure(0, weight=1)
+        create_page_header(
+            page, "Settings", "Tune reminders, your study window, and appearance."
+        ).grid(row=0, column=0, sticky="ew", pady=(1, 15))
+        alerts = create_card(page)
+        alerts.grid(row=1, column=0, sticky="ew", pady=(0, 12))
+        ctk.CTkLabel(
+            alerts,
+            text="Alert & Alarm Lead-Time Settings",
+            font=ctk.CTkFont(size=16, weight="bold"),
+        ).grid(row=0, column=0, columnspan=4, sticky="w", padx=17, pady=(14, 8))
+        for column, heading in enumerate(("Category", "Days", "Hours", "Minutes")):
+            ctk.CTkLabel(
+                alerts, text=heading, text_color=("gray48", "gray62"),
+                font=ctk.CTkFont(size=10, weight="bold"),
+            ).grid(row=1, column=column, sticky="w", padx=17 if column == 0 else 8, pady=4)
+        self.lead_time_entries: dict[str, dict[str, ctk.CTkEntry]] = {}
+        lead_categories = (
+            ("Classes", "class"),
+            ("Assignments", "assignment"),
+            ("Exams", "exam"),
+            ("Study sessions", "study"),
+            ("Projects / work", "project"),
+            ("Personal tasks", "personal"),
+        )
+        for index, (category, prefix) in enumerate(lead_categories, start=2):
+            ctk.CTkLabel(alerts, text=category, anchor="w").grid(
+                row=index, column=0, sticky="w", padx=17, pady=4
+            )
+            self.lead_time_entries[prefix] = {}
+            for column, unit in enumerate(("days", "hours", "minutes"), start=1):
+                entry = ctk.CTkEntry(alerts, width=78)
+                entry.insert(0, self.settings.get(f"{prefix}_lead_{unit}", "0"))
+                entry.grid(row=index, column=column, sticky="w", padx=8, pady=4)
+                self.lead_time_entries[prefix][unit] = entry
+        ctk.CTkLabel(
+            alerts,
+            text="Alerts use Asia/Dhaka. Date-only deadlines default to 9:00 AM.",
+            text_color=("gray48", "gray62"),
+        ).grid(row=8, column=0, columnspan=4, sticky="w", padx=17, pady=(7, 13))
+
+        preferences = create_card(page)
+        preferences.grid(row=2, column=0, sticky="ew", pady=(0, 12))
+        ctk.CTkLabel(
+            preferences, text="Planning preferences", font=ctk.CTkFont(size=16, weight="bold")
+        ).grid(row=0, column=0, sticky="w", padx=17, pady=(14, 9))
+        ctk.CTkLabel(preferences, text="Daily study goal (minutes)").grid(
+            row=1, column=0, sticky="w", padx=17, pady=8
+        )
+        self.goal_entry = ctk.CTkEntry(preferences, width=100)
+        self.goal_entry.insert(0, self.settings.get("study_goal_minutes", "120"))
+        self.goal_entry.grid(row=1, column=1, sticky="w", padx=10, pady=8)
+        ctk.CTkLabel(preferences, text="Reminder name").grid(
+            row=2, column=0, sticky="w", padx=17, pady=8
+        )
+        self.display_name_entry = ctk.CTkEntry(preferences, width=180)
+        self.display_name_entry.insert(0, self.settings.get("display_name", "Ashish"))
+        self.display_name_entry.grid(row=2, column=1, sticky="w", padx=10, pady=8)
+        ctk.CTkLabel(preferences, text="Alarm sound").grid(
+            row=3, column=0, sticky="w", padx=17, pady=8
+        )
+        self.alarm_sound_path = self.settings.get("alarm_sound_path", "")
+        self.alarm_sound_label = ctk.CTkLabel(
+            preferences,
+            text=Path(self.alarm_sound_path).name if self.alarm_sound_path else "Built-in alarm",
+            text_color=("gray48", "gray62"),
+            anchor="w",
+        )
+        self.alarm_sound_label.grid(row=3, column=1, sticky="w", padx=10, pady=8)
+        ctk.CTkButton(
+            preferences, text="Choose…", width=90, command=self._choose_alarm_sound
+        ).grid(row=3, column=2, sticky="w", padx=8, pady=8)
+        ctk.CTkButton(
+            preferences, text="Built-in", width=80, command=self._use_builtin_alarm
+        ).grid(row=3, column=3, sticky="w", padx=4, pady=8)
+        ctk.CTkLabel(
+            preferences,
+            text="The system tray keeps reminders active when the window is hidden.",
+            text_color=("gray48", "gray62"),
+        ).grid(row=4, column=0, columnspan=3, sticky="w", padx=17, pady=(3, 14))
+        ctk.CTkButton(page, text="Save settings", command=self.save_settings).grid(
+            row=3, column=0, sticky="w", pady=5
+        )
+
+    def _choose_alarm_sound(self) -> None:
+        selected = filedialog.askopenfilename(
+            title="Choose alarm sound",
+            filetypes=(("Alarm audio", "*.mp3 *.wav"), ("All files", "*.*")),
+        )
+        if not selected:
+            return
+        self.alarm_sound_path = selected
+        self.alarm_sound_label.configure(text=Path(selected).name)
+
+    def _use_builtin_alarm(self) -> None:
+        self.alarm_sound_path = ""
+        self.alarm_sound_label.configure(text="Built-in alarm")
+
+    def open_task_modal(
+        self,
+        category: str = "Assignment",
+        deadline: date | None = None,
+        from_note: int | None = None,
+        task: dict[str, Any] | None = None,
+    ) -> None:
+        self._editing_task_id = int(task["id"]) if task else None
+        dialog = ctk.CTkToplevel(self.root)
+        dialog.title("Edit academic task" if task else "Create academic task")
+        dialog.geometry("660x690")
+        dialog.minsize(600, 650)
+        dialog.transient(self.root)
+        dialog.grab_set()
+        dialog.grid_columnconfigure(0, weight=1)
+        dialog.grid_columnconfigure(1, weight=1)
+        ctk.CTkLabel(
+            dialog,
+            text="Edit task" if task else "New academic task",
+            font=ctk.CTkFont(size=22, weight="bold"),
+        ).grid(row=0, column=0, columnspan=2, sticky="w", padx=25, pady=(23, 3))
+        ctk.CTkLabel(
+            dialog,
+            text="Keep course work, exams, and study goals organized.",
+            text_color=("gray45", "gray65"),
+        ).grid(row=1, column=0, columnspan=2, sticky="w", padx=25, pady=(0, 15))
+
+        def label(text: str, row: int, column: int = 0) -> None:
+            ctk.CTkLabel(
+                dialog, text=text, font=ctk.CTkFont(size=12, weight="bold")
+            ).grid(row=row, column=column, sticky="w", padx=25, pady=(8, 4))
+
+        label("TITLE", 2)
+        title_input = ctk.CTkEntry(dialog, placeholder_text="e.g. Data structures project")
+        title_input.grid(row=3, column=0, columnspan=2, sticky="ew", padx=25)
+        label("DESCRIPTION / NOTES", 4)
+        description_input = ctk.CTkTextbox(dialog, height=75, corner_radius=9)
+        description_input.grid(row=5, column=0, columnspan=2, sticky="ew", padx=25)
+
+        label("CATEGORY", 6, 0)
+        label("COURSE / SUBJECT", 6, 1)
+        category_menu = ctk.CTkOptionMenu(dialog, values=list(database.CATEGORIES), width=230)
+        category_menu.set(category if category in database.CATEGORIES else "Assignment")
+        category_menu.grid(row=7, column=0, sticky="w", padx=25)
+        course_input = ctk.CTkEntry(dialog, placeholder_text="e.g. Data Structures")
+        course_input.grid(row=7, column=1, sticky="ew", padx=(10, 25))
+
+        label("TEACHER", 8, 0)
+        label("DEADLINE", 8, 1)
+        teacher_input = ctk.CTkEntry(dialog, placeholder_text="e.g. Prof. Rahman")
+        teacher_input.grid(row=9, column=0, sticky="ew", padx=25)
+        deadline_input = DateEntry(dialog, date_pattern="yyyy-mm-dd", width=16)
+        deadline_frame = ctk.CTkFrame(dialog, fg_color="transparent")
+        deadline_frame.grid(row=9, column=1, sticky="w", padx=(10, 25))
+        has_deadline = ctk.BooleanVar(value=bool(task and task.get("deadline")) or deadline is not None or not task)
+        deadline_checkbox = ctk.CTkCheckBox(
+            deadline_frame,
+            text="Due",
+            variable=has_deadline,
+            width=60,
+            command=lambda: deadline_input.configure(
+                state="normal" if has_deadline.get() else "disabled"
+            ),
+        )
+        deadline_checkbox.pack(side="left", padx=(0, 7))
+        deadline_input.grid(row=9, column=1, sticky="w", padx=(95, 25))
+        if deadline:
+            deadline_input.set_date(deadline)
+
+        label("PRIORITY", 10, 0)
+        label("ESTIMATED DURATION (MINUTES)", 10, 1)
+        priority_menu = ctk.CTkOptionMenu(dialog, values=list(database.PRIORITIES), width=155)
+        priority_menu.set("Medium")
+        priority_menu.grid(row=11, column=0, sticky="w", padx=25)
+        duration_input = ctk.CTkEntry(dialog, width=120)
+        duration_input.insert(0, "30")
+        duration_input.grid(row=11, column=1, sticky="w", padx=(10, 25))
+
+        label("ADVANCE ALERT (DAYS BEFORE DEADLINE)", 12, 0)
+        alert_input = ctk.CTkEntry(dialog, placeholder_text="Category default", width=170)
+        alert_input.grid(row=13, column=0, sticky="w", padx=25)
+        ctk.CTkLabel(
+            dialog, text="Blank uses Settings; 0 disables this task's alert.",
+            text_color=("gray48", "gray62"),
+        ).grid(row=13, column=1, sticky="w", padx=10)
+
+        if task:
+            title_input.insert(0, task["title"])
+            description_input.insert("1.0", task.get("description", ""))
+            category_menu.set(task["category"])
+            course_input.insert(0, task.get("course", ""))
+            teacher_input.insert(0, task.get("teacher", ""))
+            priority_menu.set(task["priority"])
+            duration_input.delete(0, "end")
+            duration_input.insert(0, str(task["estimated_minutes"]))
+            if task.get("deadline"):
+                deadline_input.set_date(date.fromisoformat(task["deadline"]))
+            else:
+                has_deadline.set(False)
+                deadline_input.configure(state="disabled")
+            if task.get("alert_days") is not None:
+                alert_input.insert(0, str(task["alert_days"]))
+
+        footer = ctk.CTkFrame(dialog, fg_color="transparent")
+        footer.grid(row=14, column=0, columnspan=2, sticky="ew", padx=25, pady=(20, 20))
+
+        def save() -> None:
+            try:
+                due_date = deadline_input.get_date().isoformat() if has_deadline.get() else None
+                duration = int(duration_input.get().strip())
+                alert_days = int(alert_input.get().strip()) if alert_input.get().strip() else None
+                values = {
+                    "title": title_input.get(),
+                    "deadline": due_date,
+                    "priority": priority_menu.get(),
+                    "estimated_minutes": duration,
+                    "description": description_input.get("1.0", "end").strip(),
+                    "category": category_menu.get(),
+                    "course": course_input.get(),
+                    "teacher": teacher_input.get(),
+                    "alert_days": alert_days,
+                }
+                if task:
+                    database.update_task(
+                        int(task["id"]), status=task["status"], **values
+                    )
+                else:
+                    database.create_task(**values)
+                if from_note is not None:
+                    database.set_settings({"last_converted_note": from_note})
+                dialog.destroy()
+                self.refresh_all()
+                self._auto_recalculate()
+            except (ValueError, TypeError) as exc:
+                self._show_error(str(exc))
+            except Exception:
+                LOGGER.exception("Could not save academic task.")
+                self._show_error("Task could not be saved. Check the application log.")
+
+        ctk.CTkButton(footer, text="Cancel", fg_color="transparent", border_width=1,
+                      text_color=("gray25", "gray80"), command=dialog.destroy).pack(side="right", padx=(8, 0))
+        ctk.CTkButton(footer, text="Save task", command=save).pack(side="right")
+
+    def _toggle_task(self, task: dict[str, Any]) -> None:
+        try:
+            database.set_task_status(
+                int(task["id"]), "Pending" if task["status"] == "Done" else "Done"
+            )
+            self.refresh_all()
+            self._auto_recalculate()
+        except Exception:
+            LOGGER.exception("Could not update task state.")
+            self._show_error("Could not update task state.")
+
+    def _delete_task(self, task_id: int) -> None:
+        if not self._confirm("Delete this task?"):
+            return
+        try:
+            database.delete_task(int(task_id))
+            self.refresh_all()
+            self._auto_recalculate()
+        except Exception:
+            LOGGER.exception("Could not delete task.")
+            self._show_error("Could not delete task.")
+
+    def _save_class(self) -> None:
+        try:
+            recurrence = self.class_recurrence.get()
+            category = self.class_category.get()
+            if category == "Assignment":
+                recurrence = "One-time (Specific Date)"
+                self.class_no_deadline.set(False)
+            specific_date = (
+                self.class_specific_date.get_date()
+                if recurrence == "One-time (Specific Date)"
+                and not self.class_no_deadline.get()
+                else None
+            )
+            if recurrence == "Daily":
+                weekdays = list(range(7))
+            elif recurrence == "Custom Days":
+                weekdays = [
+                    database.DAY_NAMES.index(day_name)
+                    for day_name, variable in self.class_custom_day_vars.items()
+                    if variable.get()
+                ]
+            elif specific_date:
+                weekdays = [specific_date.weekday()]
+            else:
+                weekdays = [database.DAY_NAMES.index(self.class_day.get())]
+            context = self.class_context.get().strip()
+            teacher, location, description = "", "", context
+            if category == "Class":
+                teacher, separator, location = context.partition("·")
+                teacher = teacher.strip()
+                location = location.strip() if separator else ""
+                description = ""
+            if self._schedule_edit_id is not None:
+                self._save_manager_schedule_edit(
+                    specific_date,
+                    self.class_start.get().strip(),
+                    self.class_end.get().strip(),
+                    self.class_course.get(),
+                    category,
+                    self.class_priority.get(),
+                    description,
+                    schedule_day=self._schedule_edit_day,
+                )
+                return
+            is_ai_task = self._task_edit_id is not None or (
+                category != "Class"
+                and (
+                    category == "Assignment"
+                    or (
+                        recurrence == "One-time (Specific Date)"
+                        and self.class_all_day.get()
+                    )
+                )
+            )
+            if is_ai_task:
+                deadline = specific_date.isoformat() if specific_date else None
+                if category == "Assignment" and deadline is None:
+                    raise ValueError("Choose a submission date for this assignment.")
+                if self._task_edit_id is not None:
+                    existing = database.get_task(self._task_edit_id)
+                    if existing is None:
+                        raise ValueError("Task not found.")
+                    database.update_task(
+                        self._task_edit_id,
+                        title=self.class_course.get(),
+                        deadline=deadline,
+                        priority=self.class_priority.get(),
+                        estimated_minutes=int(existing["estimated_minutes"]),
+                        status=existing["status"],
+                        description=description,
+                        category=category,
+                        course=existing.get("course", ""),
+                        teacher=existing.get("teacher", ""),
+                        alert_days=existing.get("alert_days"),
+                    )
+                else:
+                    database.create_task(
+                        title=self.class_course.get(),
+                        deadline=deadline,
+                        priority=self.class_priority.get(),
+                        estimated_minutes=30,
+                        description=description,
+                        category=category,
+                    )
+                if category == "Assignment" and self._class_edit_id is not None:
+                    database.delete_weekly_class(self._class_edit_id)
+                self._cancel_class_edit()
+                self.refresh_all()
+                self._auto_recalculate()
+                return
+            database.add_weekly_class(
+                self.class_course.get(),
+                teacher,
+                location,
+                weekdays[0] if weekdays else 0,
+                self.class_start.get().strip() or "09:30",
+                self.class_end.get().strip() or "10:20",
+                self._class_edit_id,
+                specific_date=specific_date,
+                event_type=SCHEDULE_CATEGORIES[category],
+                priority=self.class_priority.get(),
+                description=description,
+                recurrence=recurrence,
+                weekdays=weekdays,
+                all_day=self.class_all_day.get(),
+            )
+            self._cancel_class_edit()
+            self.refresh_all()
+            self._auto_recalculate()
+        except ValueError as exc:
+            self._show_error(str(exc))
+        except Exception:
+            LOGGER.exception("Could not save scheduled item.")
+            self._show_error("Could not save scheduled item.")
+
+    def _cancel_class_edit(self) -> None:
+        return_page = self._edit_return_page
+        self._edit_return_page = None
+        self._class_edit_id = None
+        self._task_edit_id = None
+        self._schedule_edit_id = None
+        self._schedule_edit_task_id = None
+        self._schedule_edit_day = None
+        self.class_course.delete(0, "end")
+        self.class_context.delete(0, "end")
+        self.class_category.set("Class")
+        self._update_schedule_context("Class")
+        self.class_priority.set("Medium")
+        self.class_recurrence.set("Every Week")
+        self._toggle_schedule_date("Every Week")
+        self.class_start.configure(state="normal")
+        self.class_end.configure(state="normal")
+        self.class_start.set_time("09:30")
+        self.class_end.set_time("10:20")
+        self.class_all_day.set(False)
+        self.class_no_deadline.set(False)
+        self._sync_class_time_state()
+        for variable in self.class_custom_day_vars.values():
+            variable.set(False)
+        self.class_save_button.configure(text="+ Add Schedule")
+        self.class_cancel_button.pack_forget()
+        if return_page is not None:
+            self.navigate(return_page)
+
+    def _save_manager_schedule_edit(
+        self,
+        scheduled_day: date | None,
+        start_text: str,
+        end_text: str,
+        title: str,
+        category: str,
+        priority: str,
+        description: str,
+        schedule_day: date | None = None,
+    ) -> None:
+        try:
+            if scheduled_day is None:
+                raise ValueError("Choose a date for this scheduled item.")
+            block_day = (
+                schedule_day
+                if category == "Assignment" and schedule_day is not None
+                else scheduled_day
+            )
+            start_time = datetime.strptime(start_text, "%H:%M").time()
+            end_time = datetime.strptime(end_text, "%H:%M").time()
+            start = datetime.combine(block_day, start_time)
+            end = datetime.combine(block_day, end_time)
+            if end <= start:
+                raise ValueError("End time must be after its start time.")
+            for block in database.get_class_blocks(block_day):
+                busy_start = datetime.fromisoformat(block["start_time"])
+                busy_end = datetime.fromisoformat(block["end_time"])
+                if start < busy_end and end > busy_start:
+                    raise ValueError(f"This time overlaps {block['title']}.")
+            for other in database.get_schedules(block_day):
+                if int(other["id"]) == self._schedule_edit_id:
+                    continue
+                busy_start = datetime.fromisoformat(other["start_time"])
+                busy_end = datetime.fromisoformat(other["end_time"])
+                if start < busy_end and end > busy_start:
+                    raise ValueError(f"This time overlaps {other['title'] or 'another block'}.")
+
+            task_id = self._schedule_edit_task_id
+            task_category = category if category in database.CATEGORIES else "Study"
+            if task_id is None:
+                task_id = database.create_task(
+                    title=title,
+                    deadline=scheduled_day.isoformat(),
+                    priority=priority,
+                    estimated_minutes=max(1, int((end - start).total_seconds() // 60)),
+                    description=description,
+                    category=task_category,
+                )
+                database.link_task_to_schedule(self._schedule_edit_id, task_id)
+            else:
+                existing = database.get_task(task_id)
+                if existing is None:
+                    raise ValueError("Scheduled task no longer exists.")
+                database.update_task(
+                    task_id,
+                    title=title,
+                    deadline=(
+                        scheduled_day.isoformat()
+                        if category == "Assignment"
+                        else existing.get("deadline") or scheduled_day.isoformat()
+                    ),
+                    priority=priority,
+                    estimated_minutes=int(existing["estimated_minutes"]),
+                    status=existing["status"],
+                    description=description,
+                    category=task_category,
+                    course=existing.get("course", ""),
+                    teacher=existing.get("teacher", ""),
+                    alert_days=existing.get("alert_days"),
+                )
+            database.update_schedule(
+                self._schedule_edit_id,
+                start.isoformat(timespec="minutes"),
+                end.isoformat(timespec="minutes"),
+            )
+            self._cancel_class_edit()
+            self.refresh_all()
+            self._auto_recalculate()
+        except ValueError as exc:
+            self._show_error(str(exc))
+        except Exception:
+            LOGGER.exception("Could not update scheduled task.")
+            self._show_error("Could not update scheduled task.")
+
+    def _edit_class(
+        self,
+        item: dict[str, Any] | None,
+        day: date | None = None,
+        start_time: str = "09:30",
+        end_time: str = "10:20",
+    ) -> None:
+        self._edit_return_page = (
+            self.active_page if self.active_page == "All Tasks" else None
+        )
+        self.navigate("Add/Edit Schedule")
+        if item is None:
+            self._edit_return_page = None
+            self._cancel_class_edit()
+            selected_day = day or self.calendar.selection_get() or date.today()
+            self.class_day.set(SCHEDULE_DAY_NAMES[(selected_day.weekday() + 2) % 7])
+            self.class_specific_date.set_date(selected_day)
+            self.class_no_deadline.set(False)
+            self.class_start.set_time(start_time)
+            self.class_end.set_time(end_time)
+            return
+        if item.get("record_type") == "schedule":
+            self._class_edit_id = None
+            self._task_edit_id = None
+            self._schedule_edit_id = int(item["id"])
+            self._schedule_edit_day = date.fromisoformat(item["start_time"][:10])
+            self._schedule_edit_task_id = (
+                int(item["task_id"]) if item.get("task_id") is not None else None
+            )
+            task = (
+                database.get_task(self._schedule_edit_task_id)
+                if self._schedule_edit_task_id is not None
+                else None
+            )
+            self.class_course.delete(0, "end")
+            self.class_course.insert(0, item.get("title") or "Study block")
+            category = item.get("category") or "Study"
+            if category not in SCHEDULE_CATEGORIES:
+                category = {
+                    "Exam": "Exam / Deadline",
+                    "Class Test (CT)": "Exam / Deadline",
+                    "Homework": "Project / Work",
+                    "Self-Study": "Study",
+                }.get(category, "Study")
+            self.class_category.set(category)
+            self._update_schedule_context(category)
+            self.class_context.delete(0, "end")
+            self.class_context.insert(
+                0, task.get("description", "") if task else ""
+            )
+            self.class_priority.set(item.get("priority", "Medium"))
+            self.class_recurrence.set("One-time (Specific Date)")
+            self._toggle_schedule_date("One-time (Specific Date)")
+            self.class_specific_date.set_date(
+                date.fromisoformat(item["deadline"])
+                if category == "Assignment" and item.get("deadline")
+                else self._schedule_edit_day
+            )
+            self.class_no_deadline.set(False)
+            self.class_start.configure(state="normal")
+            self.class_end.configure(state="normal")
+            self.class_start.set_time(
+                datetime.fromisoformat(item["start_time"]).strftime("%H:%M")
+            )
+            self.class_end.set_time(
+                datetime.fromisoformat(item["end_time"]).strftime("%H:%M")
+            )
+            self.class_all_day.set(False)
+            self._sync_class_time_state()
+            self.class_save_button.configure(text="Update")
+            self.class_cancel_button.pack(side="right", padx=4)
+            return
+        if item.get("record_type") == "task":
+            self._class_edit_id = None
+            self._task_edit_id = int(item["id"])
+            self._schedule_edit_id = None
+            self._schedule_edit_task_id = None
+            self.class_course.delete(0, "end")
+            self.class_course.insert(0, item["title"])
+            category = item.get("category", "Personal")
+            if category not in SCHEDULE_CATEGORIES:
+                category = {
+                    "Exam": "Exam / Deadline",
+                    "Class Test (CT)": "Exam / Deadline",
+                    "Homework": "Project / Work",
+                    "Self-Study": "Study",
+                }.get(category, "Personal")
+            self.class_category.set(category)
+            self._update_schedule_context(category)
+            self.class_context.delete(0, "end")
+            self.class_context.insert(0, item.get("description", ""))
+            self.class_priority.set(item.get("priority", "Medium"))
+            self.class_recurrence.set("One-time (Specific Date)")
+            self._toggle_schedule_date("One-time (Specific Date)")
+            blocks = item.get("schedule_blocks", [])
+            first_block = blocks[0] if blocks else None
+            self._schedule_edit_day = (
+                date.fromisoformat(first_block["start_time"][:10])
+                if first_block
+                else None
+            )
+            self.class_specific_date.set_date(
+                date.fromisoformat(item["deadline"])
+                if item.get("deadline")
+                and (category == "Assignment" or self._schedule_edit_day is None)
+                else self._schedule_edit_day or date.today()
+            )
+            self.class_no_deadline.set(
+                not bool(item.get("deadline")) and first_block is None
+            )
+            self._toggle_task_deadline()
+            if first_block:
+                self._schedule_edit_id = int(first_block["id"])
+                self._schedule_edit_task_id = int(item["id"])
+                self._task_edit_id = None
+                self.class_start.set_time(
+                    datetime.fromisoformat(first_block["start_time"]).strftime("%H:%M")
+                )
+                self.class_end.set_time(
+                    datetime.fromisoformat(first_block["end_time"]).strftime("%H:%M")
+                )
+                self.class_all_day.set(False)
+            else:
+                self._schedule_edit_id = None
+                self._schedule_edit_task_id = None
+                self.class_all_day.set(category != "Assignment")
+            self._sync_class_time_state()
+            self.class_save_button.configure(text="Update Task")
+            self.class_cancel_button.pack(side="right", padx=4)
+            return
+        if item.get("is_fixed_class"):
+            self._show_error("Fixed university classes cannot be edited.")
+            return
+        self._class_edit_id = int(item["id"])
+        self._schedule_edit_day = None
+        self.class_course.delete(0, "end")
+        self.class_course.insert(0, item.get("course", ""))
+        self.class_start.configure(state="normal")
+        self.class_end.configure(state="normal")
+        category = next(
+            (
+                label
+                for label, event_type in SCHEDULE_CATEGORIES.items()
+                if event_type == item.get("event_type", "class")
+            ),
+            "Class",
+        )
+        self.class_category.set(category)
+        self._update_schedule_context(category)
+        if category == "Class":
+            context = " · ".join(
+                value for value in (item.get("teacher", ""), item.get("location", ""))
+                if value
+            )
+        else:
+            context = item.get("description", "")
+        self.class_context.delete(0, "end")
+        self.class_context.insert(0, context)
+        self.class_priority.set(item.get("priority", "Medium"))
+        self.class_day.set(SCHEDULE_DAY_NAMES[(item["weekday"] + 2) % 7])
+        self.class_start.set_time(item["start_time"])
+        self.class_end.set_time(item["end_time"])
+        event_date = item.get("event_date")
+        recurrence = item.get(
+            "recurrence",
+            "One-time (Specific Date)" if event_date else "Every Week",
+        )
+        self.class_recurrence.set(recurrence)
+        self._toggle_schedule_date(recurrence)
+        if event_date:
+            self.class_specific_date.set_date(date.fromisoformat(event_date))
+        selected_weekdays = {
+            int(value)
+            for value in (item.get("weekdays") or str(item["weekday"])).split(",")
+            if value
+        }
+        for day_name, variable in self.class_custom_day_vars.items():
+            variable.set(database.DAY_NAMES.index(day_name) in selected_weekdays)
+        self.class_all_day.set(bool(item.get("all_day")))
+        if item.get("all_day"):
+            self.class_start.set_time("09:30")
+            self.class_end.set_time("10:20")
+        self._sync_class_time_state()
+        self.class_save_button.configure(text="Update")
+        self.class_cancel_button.pack(side="right", padx=4)
+
+    def _delete_class(self, class_id: int) -> None:
+        if not self._confirm("Delete this scheduled item?"):
+            return
+        try:
+            database.delete_weekly_class(class_id)
+            self.refresh_all()
+            self._auto_recalculate()
+        except ValueError as exc:
+            self._show_error(str(exc))
+        except Exception:
+            LOGGER.exception("Could not delete scheduled item.")
+            self._show_error("Could not delete scheduled item.")
+
+    def _delete_manager_schedule(self, schedule_id: int) -> None:
+        if not self._confirm("Remove this scheduled block?"):
+            return
+        try:
+            database.delete_schedule(schedule_id)
+            self.refresh_all()
+        except Exception:
+            LOGGER.exception("Could not remove scheduled block.")
+            self._show_error("Could not remove scheduled block.")
+
+    def _save_note(self) -> None:
+        try:
+            selected = self.note_class.get()
+            target_type, target_id = self._note_targets.get(selected, ("class", None))
+            database.add_class_note(
+                self.note_entry.get(),
+                class_id=target_id if target_type == "class" else None,
+                task_id=target_id if target_type == "task" else None,
+            )
+            self.note_entry.delete(0, "end")
+            self._refresh_notes()
+        except ValueError as exc:
+            self._show_error(str(exc))
+        except Exception:
+            LOGGER.exception("Could not save class note.")
+            self._show_error("Could not save class note.")
+
+    def _toggle_note_done(self, note: dict[str, Any]) -> None:
+        try:
+            database.set_class_note_done(
+                int(note["id"]), not bool(note.get("is_done"))
+            )
+            self._refresh_notes()
+        except Exception:
+            LOGGER.exception("Could not update note status.")
+            self._show_error("Could not update note status.")
+
+    def _delete_note(self, note_id: int) -> None:
+        if not self._confirm("Delete this note?"):
+            return
+        try:
+            database.delete_class_note(note_id)
+            self._refresh_notes()
+        except Exception:
+            LOGGER.exception("Could not delete note.")
+            self._show_error("Could not delete note.")
+
+    def _quick_convert_note(self, note: dict[str, Any], category: str) -> None:
+        if note.get("converted_task_id"):
+            return
+        try:
+            database.convert_note_to_task(int(note["id"]), category)
+            self.refresh_all()
+            self._refresh_notes()
+            self._auto_recalculate()
+        except Exception as exc:
+            LOGGER.exception("Could not convert class note.")
+            self._show_error(str(exc))
+
+    def _calendar_selected(self, _event: object = None) -> None:
+        try:
+            self.selected_day = self.calendar.selection_get()
+        except (ValueError, AttributeError):
+            self.selected_day = date.today()
+        if (
+            hasattr(self, "class_recurrence")
+            and self.class_recurrence.get() == "One-time (Specific Date)"
+        ):
+            self.class_no_deadline.set(False)
+            self.class_specific_date.set_date(self.selected_day)
+            self._toggle_task_deadline()
+        self._refresh_day_events()
+
+    def _refresh_calendar(self) -> None:
+        if not hasattr(self, "calendar"):
+            return
+        self.selected_day = self.calendar.selection_get() or date.today()
+        self.calendar.calevent_remove("all")
+        for task in database.get_tasks():
+            if task.get("deadline"):
+                due = date.fromisoformat(task["deadline"])
+                self.calendar.calevent_create(due, task["category"], task["category"])
+        month, year = self.calendar.get_displayed_month()
+        month_start = date(year, month, 1)
+        days_in_month = month_calendar.monthrange(year, month)[1]
+        for item in database.get_weekly_classes(enabled_only=False):
+            if item.get("event_date"):
+                event_day = date.fromisoformat(item["event_date"])
+                if month_start <= event_day < month_start + timedelta(days=days_in_month):
+                    category = next(
+                        (
+                            name
+                            for name, event_type in SCHEDULE_CATEGORIES.items()
+                            if event_type == item.get("event_type", "class")
+                        ),
+                        "Class",
+                    )
+                    self.calendar.calevent_create(event_day, item["course"], category)
+            else:
+                for offset in range(days_in_month):
+                    class_day = month_start + timedelta(days=offset)
+                    weekdays = {
+                        int(value)
+                        for value in (item.get("weekdays") or str(item["weekday"])).split(",")
+                        if value
+                    }
+                    if class_day.weekday() in weekdays:
+                        category = next(
+                            (
+                                name
+                                for name, event_type in SCHEDULE_CATEGORIES.items()
+                                if event_type == item.get("event_type", "class")
+                            ),
+                            "Class",
+                        )
+                        self.calendar.calevent_create(class_day, item["course"], category)
+        for category, (background, _foreground, color) in CATEGORY_COLORS.items():
+            try:
+                self.calendar.tag_config(
+                    category, background=background, foreground=color
+                )
+            except Exception:
+                LOGGER.debug("Calendar category styling unavailable for %s.", category)
+        self._refresh_day_events()
+        self._refresh_classes()
+        self._refresh_notes()
+
+    def _refresh_weekly_routine(self) -> None:
+        if not hasattr(self, "weekly_grid"):
+            return
+        selected = self.routine_week_date.get_date()
+        week_start = selected - timedelta(days=(selected.weekday() - 5) % 7)
+        days = [week_start + timedelta(days=offset) for offset in range(7)]
+        events_by_day: list[list[dict[str, Any]]] = []
+
+        for day in days:
+            events: list[dict[str, Any]] = []
+            for item in database.get_classes_for_day(day):
+                events.append(
+                    {
+                        **item,
+                        "record_type": "class",
+                        "title": item["course"],
+                        "start": item["start_time"],
+                        "end": item["end_time"],
+                    }
+                )
+            for item in database.get_schedules(day):
+                start = datetime.fromisoformat(item["start_time"]).strftime("%H:%M")
+                end = datetime.fromisoformat(item["end_time"]).strftime("%H:%M")
+                events.append(
+                    {
+                        **item,
+                        "record_type": "schedule",
+                        "title": item.get("title") or "Study block",
+                        "start": start,
+                        "end": end,
+                    }
+                )
+            events.sort(key=lambda event: (event["start"], event["end"]))
+            events_by_day.append(events)
+
+        all_events = [event for day_events in events_by_day for event in day_events]
+        show_morning = any(
+            not event.get("all_day")
+            and event["end"] <= WEEKLY_TIME_SLOTS[0][0]
+            for event in all_events
+        )
+        show_evening = any(
+            not event.get("all_day")
+            and event["start"] >= WEEKLY_TIME_SLOTS[-1][1]
+            for event in all_events
+        )
+        show_flexible = any(event.get("all_day") for event in all_events)
+        columns: list[dict[str, str]] = []
+        flexible_index: int | None = None
+        morning_index: int | None = None
+        evening_index: int | None = None
+        if show_flexible:
+            flexible_index = len(columns)
+            columns.append({"label": "FLEXIBLE\nall day"})
+        if show_morning:
+            morning_index = len(columns)
+            columns.append({"label": "MORNING\nbefore 09:30"})
+        slot_columns: list[int] = []
+        for start, end, label in WEEKLY_TIME_SLOTS:
+            slot_columns.append(len(columns))
+            columns.append({"start": start, "end": end, "label": label})
+        if show_evening:
+            evening_index = len(columns)
+            columns.append({"label": "EVENING\nafter 03:20"})
+
+        for child in self.weekly_grid.winfo_children():
+            child.destroy()
+
+        self.weekly_grid.grid_columnconfigure(0, weight=0, minsize=110)
+        ctk.CTkLabel(
+            self.weekly_grid,
+            text="DAY",
+            font=ctk.CTkFont(size=10, weight="bold"),
+            text_color=("gray45", "gray65"),
+        ).grid(row=0, column=0, sticky="nsew", padx=3, pady=2)
+        for index, column in enumerate(columns, start=1):
+            self.weekly_grid.grid_columnconfigure(
+                index, weight=1, uniform="timeslot", minsize=0
+            )
+            ctk.CTkLabel(
+                self.weekly_grid,
+                text=column["label"],
+                font=ctk.CTkFont(size=9, weight="bold"),
+                text_color=("gray45", "gray65"),
+                height=36,
+                wraplength=95,
+                justify="center",
+            ).grid(row=0, column=index, sticky="nsew", padx=3, pady=2)
+
+        available_width = max(
+            self.weekly_grid.winfo_width(),
+            max(self.root.winfo_width(), 1000) - 236,
+        )
+        column_width = max(
+            52,
+            (available_width - 116 - len(columns) * 6) / max(len(columns), 1),
+        )
+
+        for day_index, (day, events) in enumerate(zip(days, events_by_day), start=1):
+            self.weekly_grid.grid_rowconfigure(
+                day_index, weight=1, uniform="dayrow", minsize=52
+            )
+            day_name = day.strftime("%A")
+            accent = WEEKDAY_COLORS[day_name]
+            ctk.CTkLabel(
+                self.weekly_grid,
+                text=f"▣ {day_name.upper()}\n{day.strftime('%b %d')}",
+                width=110,
+                height=42,
+                corner_radius=8,
+                fg_color=accent,
+                text_color="#FFFFFF",
+                font=ctk.CTkFont(size=10, weight="bold"),
+                justify="left",
+                anchor="w",
+                padx=4,
+            ).grid(
+                row=day_index,
+                column=0,
+                sticky="nsew",
+                padx=3,
+                pady=2,
+            )
+
+            positioned: list[dict[str, Any]] = []
+            for event in events:
+                start_column, span, show_time = self._routine_event_position(
+                    event, slot_columns, flexible_index, morning_index, evening_index
+                )
+                positioned.append(
+                    {
+                        "event": event,
+                        "start": start_column,
+                        "end": start_column + span,
+                        "show_time": show_time,
+                    }
+                )
+            positioned.sort(key=lambda item: (item["start"], item["event"]["start"]))
+
+            groups: list[dict[str, Any]] = []
+            for item in positioned:
+                if groups and item["start"] < groups[-1]["end"]:
+                    groups[-1]["end"] = max(groups[-1]["end"], item["end"])
+                    groups[-1]["items"].append(item)
+                else:
+                    groups.append(
+                        {
+                            "start": item["start"],
+                            "end": item["end"],
+                            "items": [item],
+                        }
+                    )
+
+            occupied: set[int] = set()
+            for group in groups:
+                start_column = group["start"]
+                span = group["end"] - start_column
+                occupied.update(range(start_column, group["end"]))
+                container = ctk.CTkFrame(self.weekly_grid, fg_color="transparent")
+                container.grid(
+                    row=day_index,
+                    column=start_column + 1,
+                    columnspan=span,
+                    sticky="nsew",
+                    padx=3,
+                    pady=3,
+                )
+                container.grid_columnconfigure(0, weight=1)
+                for event_index, positioned_event in enumerate(group["items"]):
+                    event = positioned_event["event"]
+                    is_fixed = bool(event.get("is_fixed_class"))
+                    is_schedule = event["record_type"] == "schedule"
+                    display_width = max(
+                        42,
+                        column_width * span - (24 if not is_fixed else 14),
+                    )
+                    subtitle_parts = [
+                        str(value)
+                        for value in (
+                            event.get("teacher"),
+                            event.get("location"),
+                            "Fixed" if is_fixed else "",
+                            "All day / Flexible" if event.get("all_day") else "",
+                            event.get("description"),
+                            (
+                                f"{database.format_time_12h(event['start'])} – "
+                                f"{database.format_time_12h(event['end'])}"
+                            )
+                            if positioned_event["show_time"]
+                            else "",
+                        )
+                        if value
+                    ]
+                    subtitle = " · ".join(subtitle_parts) or str(
+                        event.get("event_type", "Class").title()
+                    )
+                    subtitle = self._truncate_routine_subtitle(
+                        subtitle, max(12, int(display_width / 5.5))
+                    )
+                    tile = ctk.CTkFrame(
+                        container,
+                        corner_radius=10,
+                        fg_color=("#F8FAFC", "#1E293B"),
+                        border_width=1,
+                        border_color=accent,
+                    )
+                    tile.grid(
+                        row=event_index,
+                        column=0,
+                        sticky="nsew",
+                        padx=2 if len(group["items"]) > 1 else 0,
+                        pady=2 if len(group["items"]) > 1 else 0,
+                    )
+                    container.grid_rowconfigure(event_index, weight=1)
+                    tile.grid_columnconfigure(0, weight=1)
+                    open_event = lambda _event, selected=event, selected_day=day: (
+                        self._open_routine_event(selected, selected_day)
+                    )
+                    title_label = ctk.CTkLabel(
+                        tile,
+                        text=event["title"],
+                        anchor="w",
+                        wraplength=max(42, int(display_width)),
+                        text_color=(accent, "#E2E8F0"),
+                        font=ctk.CTkFont(size=11, weight="bold"),
+                    )
+                    title_label.grid(
+                        row=0, column=0, sticky="ew", padx=6, pady=(3, 0)
+                    )
+                    subtitle_label = ctk.CTkLabel(
+                        tile,
+                        text=subtitle,
+                        anchor="w",
+                        text_color=("gray45", "gray65"),
+                        font=ctk.CTkFont(size=10),
+                    )
+                    subtitle_label.grid(
+                        row=1, column=0, sticky="ew", padx=6, pady=(0, 3)
+                    )
+                    for clickable in (tile, title_label, subtitle_label):
+                        clickable.bind("<Button-1>", open_event)
+                    if not is_fixed:
+                        ctk.CTkButton(
+                            tile,
+                            text="×",
+                            width=22,
+                            height=20,
+                            fg_color="#a83c46",
+                            hover_color="#812c34",
+                            command=(
+                                lambda selected=event, selected_schedule=is_schedule:
+                                self._delete_routine_event(selected, selected_schedule)
+                            ),
+                        ).grid(row=0, column=1, sticky="ne", padx=3, pady=2)
+
+            for column_index, column in enumerate(columns):
+                if column_index in occupied:
+                    continue
+                start_time, end_time = self._routine_empty_slot(
+                    column, column_index, slot_columns
+                )
+                ctk.CTkButton(
+                    self.weekly_grid,
+                    text="+",
+                    height=28,
+                    corner_radius=8,
+                    fg_color=("#F8FAFC", "#1E293B"),
+                    hover_color=("#e8f1ff", "#29394f"),
+                    border_width=1,
+                    border_color=("#e3e8ef", "#334155"),
+                    text_color=("gray45", "gray65"),
+                    command=lambda selected_day=day, start=start_time, end=end_time: (
+                        self._edit_class(None, selected_day, start, end)
+                    ),
+                ).grid(
+                    row=day_index,
+                    column=column_index + 1,
+                    sticky="nsew",
+                    padx=3,
+                    pady=3,
+                )
+
+        self._weekly_grid_width = self.weekly_grid.winfo_width()
+
+    @staticmethod
+    def _routine_event_position(
+        event: dict[str, Any],
+        slot_columns: list[int],
+        flexible_index: int | None,
+        morning_index: int | None,
+        evening_index: int | None,
+    ) -> tuple[int, int, bool]:
+        start = event["start"]
+        end = event["end"]
+        if event.get("all_day") and flexible_index is not None:
+            return flexible_index, 1, False
+        if end <= WEEKLY_TIME_SLOTS[0][0] and morning_index is not None:
+            return morning_index, 1, True
+        if start >= WEEKLY_TIME_SLOTS[-1][1] and evening_index is not None:
+            return evening_index, 1, True
+
+        for first in range(len(WEEKLY_TIME_SLOTS)):
+            if start != WEEKLY_TIME_SLOTS[first][0]:
+                continue
+            for last in range(first, len(WEEKLY_TIME_SLOTS)):
+                contiguous = all(
+                    WEEKLY_TIME_SLOTS[index][1] == WEEKLY_TIME_SLOTS[index + 1][0]
+                    for index in range(first, last)
+                )
+                if contiguous and end == WEEKLY_TIME_SLOTS[last][1]:
+                    return (
+                        slot_columns[first],
+                        slot_columns[last] - slot_columns[first] + 1,
+                        False,
+                    )
+
+        overlapping = [
+            index
+            for index, slot in enumerate(WEEKLY_TIME_SLOTS)
+            if start < slot[1] and end > slot[0]
+        ]
+        if overlapping:
+            return slot_columns[overlapping[0]], 1, True
+
+        next_slot = next(
+            (
+                index
+                for index, slot in enumerate(WEEKLY_TIME_SLOTS)
+                if slot[0] >= end
+            ),
+            len(WEEKLY_TIME_SLOTS) - 1,
+        )
+        return slot_columns[next_slot], 1, True
+
+    @staticmethod
+    def _routine_empty_slot(
+        column: dict[str, str],
+        column_index: int,
+        slot_columns: list[int],
+    ) -> tuple[str, str]:
+        if column["label"].startswith("FLEXIBLE"):
+            return "09:30", "10:20"
+        if column["label"].startswith("MORNING"):
+            return "08:00", "08:30"
+        if column["label"].startswith("EVENING"):
+            return "17:00", "17:30"
+        for slot_index, slot_column in enumerate(slot_columns):
+            if column_index == slot_column:
+                return WEEKLY_TIME_SLOTS[slot_index][0], WEEKLY_TIME_SLOTS[slot_index][1]
+        return "11:10", "11:20"
+
+    @staticmethod
+    def _truncate_routine_subtitle(text: str, max_characters: int) -> str:
+        if len(text) <= max_characters:
+            return text
+        return text[: max_characters - 1].rstrip() + "…"
+
+    @staticmethod
+    def _minute_of_day(value: str) -> int:
+        clock = datetime.strptime(value, "%H:%M").time()
+        return clock.hour * 60 + clock.minute
+
+    def _open_routine_event(self, event: dict[str, Any], day: date) -> None:
+        if event["record_type"] == "class":
+            self._edit_class(event)
+            return
+        self.navigate("AI Study Schedule")
+        self.schedule_date.set_date(day)
+        self._refresh_schedule()
+
+    def _delete_routine_event(self, event: dict[str, Any], is_schedule: bool) -> None:
+        if is_schedule:
+            if not self._confirm("Remove this scheduled study block?"):
+                return
+            try:
+                database.delete_schedule(int(event["id"]))
+                self.refresh_all()
+            except Exception:
+                LOGGER.exception("Could not remove scheduled study block.")
+                self._show_error("Could not remove the study block.")
+            return
+        self._delete_class(int(event["id"]))
+
+    def _refresh_day_events(self) -> None:
+        if not hasattr(self, "day_events_list"):
+            return
+        self.day_events_header.configure(
+            text=self.selected_day.strftime("%A, %B %d")
+        )
+        for child in self.day_events_list.winfo_children():
+            child.destroy()
+        events = database.get_day_events(self.selected_day)
+        if not events:
+            ctk.CTkLabel(
+                self.day_events_list, text="Nothing scheduled for this date.",
+                text_color=("gray45", "gray65"),
+            ).pack(anchor="w", padx=7, pady=8)
+        for event in events:
+            row = ctk.CTkFrame(self.day_events_list, fg_color="transparent")
+            row.pack(fill="x", padx=4, pady=3)
+            category = event.get("category", "Study")
+            create_badge(row, category, category).pack(side="left", padx=(0, 8))
+            if event.get("due_date"):
+                due_date = date.fromisoformat(event["due_date"]).strftime("%b %d, %Y")
+                create_badge(row, f"Due: {due_date}", "Assignment").pack(
+                    side="left", padx=(0, 8)
+                )
+            details = ctk.CTkFrame(row, fg_color="transparent")
+            details.pack(side="left", fill="x", expand=True)
+            ctk.CTkLabel(
+                details, text=event["title"], anchor="w",
+                font=ctk.CTkFont(size=12, weight="bold"),
+            ).pack(anchor="w")
+            summary = " · ".join(value for value in (event["time"], event["detail"]) if value)
+            if summary:
+                ctk.CTkLabel(
+                    details, text=summary, anchor="w",
+                    text_color=("gray45", "gray65"), font=ctk.CTkFont(size=10),
+                ).pack(anchor="w")
+
+    def _refresh_classes(self) -> None:
+        if not hasattr(self, "class_list"):
+            return
+        for child in self.class_list.winfo_children():
+            child.destroy()
+        all_classes = database.get_weekly_classes(enabled_only=False)
+        tasks = database.get_tasks(include_done=True)
+        schedules = database.get_schedules()
+        if hasattr(self, "note_class"):
+            target_labels: list[str] = []
+            self._note_targets = {}
+            for item in all_classes:
+                recurrence = item.get("recurrence", "Every Week")
+                if item.get("event_date"):
+                    period = item["event_date"]
+                elif recurrence == "Daily":
+                    period = "Daily"
+                elif recurrence == "Custom Days":
+                    period = ", ".join(
+                        database.DAY_NAMES[int(value)][:3]
+                        for value in (item.get("weekdays") or "").split(",")
+                        if value
+                    )
+                else:
+                    period = database.DAY_NAMES[item["weekday"]][:3]
+                label = f"{item['course']} · {period}"
+                if label in self._note_targets:
+                    label = f"{label} · {item['id']}"
+                target_labels.append(label)
+                self._note_targets[label] = ("class", int(item["id"]))
+            for task in tasks:
+                period = task.get("deadline") or "Flexible"
+                label = f"{task['title']} · {period}"
+                if label in self._note_targets:
+                    label = f"{label} · {task['id']}"
+                target_labels.append(label)
+                self._note_targets[label] = ("task", int(task["id"]))
+            values = ["General"] + target_labels
+            self.note_class.configure(values=values)
+            if self.note_class.get() not in values:
+                self.note_class.set("General")
+
+        class_items = [
+            {**item, "record_type": "class", "title": item["course"]}
+            for item in all_classes
+        ]
+        schedules_by_task: dict[int, list[dict[str, Any]]] = {}
+        schedule_items = []
+        for schedule in schedules:
+            if schedule.get("task_id") is not None:
+                schedules_by_task.setdefault(int(schedule["task_id"]), []).append(schedule)
+            elif schedule.get("class_id") is None:
+                schedule_items.append(
+                    {**schedule, "record_type": "schedule", "all_day": False}
+                )
+        task_items = [
+            {
+                **task,
+                "record_type": "task",
+                "all_day": True,
+                "schedule_blocks": schedules_by_task.get(int(task["id"]), []),
+            }
+            for task in tasks
+        ]
+
+        def category_for(item: dict[str, Any]) -> str:
+            if item["record_type"] == "class":
+                return next(
+                    (
+                        name
+                        for name, event_type in SCHEDULE_CATEGORIES.items()
+                        if event_type == item.get("event_type", "class")
+                    ),
+                    "Class",
+                )
+            category = str(item.get("category") or "Study")
+            return {
+                "Exam": "Exam / Deadline",
+                "Class Test (CT)": "Exam / Deadline",
+                "Homework": "Project / Work",
+                "Self-Study": "Study",
+            }.get(category, category)
+
+        def filter_group(item: dict[str, Any]) -> str:
+            category = category_for(item)
+            if category == "Exam / Deadline":
+                return "Exam"
+            if category in ("Project / Work",):
+                return "Project"
+            return category
+
+        visible_items = class_items + task_items + schedule_items
+        if self._class_filter != "All":
+            visible_items = [
+                item for item in visible_items
+                if filter_group(item) == self._class_filter
+            ]
+        search_text = (
+            self.all_tasks_search.get().strip().casefold()
+            if hasattr(self, "all_tasks_search")
+            else ""
+        )
+        if search_text:
+            visible_items = [
+                item for item in visible_items
+                if search_text in " ".join(
+                    str(item.get(key) or "")
+                    for key in ("title", "course", "teacher", "location", "description", "category")
+                ).casefold()
+            ]
+        if hasattr(self, "class_filter_buttons"):
+            for label, button in self.class_filter_buttons.items():
+                active = label == self._class_filter
+                button.configure(
+                    fg_color=("#e8f1ff", "#1a3654") if active else ("gray84", "gray22"),
+                    text_color=("#215b9a", "#9ac9ff") if active else ("gray25", "gray80"),
+                )
+        if not visible_items:
+            ctk.CTkLabel(
+                self.class_list,
+                text="No saved items match this filter.",
+                text_color=("gray45", "gray65"),
+            ).pack(anchor="w", padx=12, pady=16)
+
+        def display_time(value: str) -> str:
+            if "T" in value:
+                return database.format_time_12h(value)
+            return datetime.strptime(value, "%H:%M").strftime("%I:%M %p").lstrip("0")
+
+        for item in visible_items:
+            row = create_card(self.class_list)
+            row.pack(fill="x", padx=3, pady=4)
+            row.grid_columnconfigure(0, weight=1)
+            main = ctk.CTkFrame(row, fg_color="transparent")
+            main.grid(row=0, column=0, sticky="ew", padx=(11, 5), pady=8)
+            main.grid_columnconfigure(0, weight=1)
+            category = category_for(item)
+            title_text = str(item.get("title") or "Scheduled item")
+            if item["record_type"] == "task":
+                blocks = item.get("schedule_blocks", [])
+                if item.get("deadline"):
+                    due = date.fromisoformat(item["deadline"]).strftime("%b %d, %Y")
+                    date_text = f"Due: {due}"
+                    if blocks:
+                        first = blocks[0]
+                        date_text += (
+                            f"  ·  Planned {datetime.fromisoformat(first['start_time']).strftime('%a, %b %d')} "
+                            f"{display_time(first['start_time'])} – {display_time(first['end_time'])}"
+                        )
+                elif blocks:
+                    first = blocks[0]
+                    date_text = (
+                        f"{datetime.fromisoformat(first['start_time']).strftime('%a, %b %d, %Y')}  ·  "
+                        f"{display_time(first['start_time'])} – {display_time(first['end_time'])}"
+                    )
+                    if len(blocks) > 1:
+                        date_text += f"  ·  +{len(blocks) - 1} more block(s)"
+                else:
+                    date_text = "Flexible time · No date set"
+            elif item["record_type"] == "schedule":
+                start = datetime.fromisoformat(item["start_time"])
+                date_text = (
+                    f"{start.strftime('%a, %b %d, %Y')}  ·  "
+                    f"{display_time(item['start_time'])} – {display_time(item['end_time'])}"
+                )
+            else:
+                if item.get("event_date"):
+                    date_text = date.fromisoformat(item["event_date"]).strftime("%a, %b %d, %Y")
+                else:
+                    recurrence = item.get("recurrence", "Every Week")
+                    if recurrence == "Daily":
+                        date_text = "Daily"
+                    elif recurrence == "Custom Days":
+                        date_text = " / ".join(
+                            database.DAY_NAMES[int(value)][:3]
+                            for value in (item.get("weekdays") or "").split(",")
+                            if value
+                        )
+                    else:
+                        date_text = database.DAY_NAMES[int(item["weekday"])][:3]
+                if item.get("all_day"):
+                    date_text += "  ·  All-day / Flexible"
+                else:
+                    date_text += (
+                        f"  ·  {display_time(item['start_time'])} – "
+                        f"{display_time(item['end_time'])}"
+                    )
+
+            title_row = ctk.CTkFrame(main, fg_color="transparent")
+            title_row.grid(row=0, column=0, sticky="ew")
+            title_row.grid_columnconfigure(0, weight=1)
+            ctk.CTkLabel(
+                title_row,
+                text=title_text,
+                anchor="w",
+                font=ctk.CTkFont(size=13, weight="bold", overstrike=item.get("status") == "Done"),
+            ).grid(row=0, column=0, sticky="w")
+            create_badge(title_row, category, category).grid(row=0, column=1, padx=4)
+            if item.get("is_fixed_class"):
+                status_badge = ctk.CTkLabel(
+                    title_row,
+                    text="FIXED",
+                    corner_radius=7,
+                    fg_color=("#dcecff", "#183c62"),
+                    text_color=("#315e91", "#a9cefa"),
+                    font=ctk.CTkFont(size=9, weight="bold"),
+                    padx=7,
+                    pady=3,
+                )
+            elif item.get("status") == "Done":
+                status_badge = ctk.CTkLabel(
+                    title_row,
+                    text="DONE",
+                    corner_radius=7,
+                    fg_color=("#e6f4ed", "#214d37"),
+                    text_color=("#39936b", "#ffffff"),
+                    font=ctk.CTkFont(size=9, weight="bold"),
+                    padx=7,
+                    pady=3,
+                )
+            else:
+                status_badge = create_priority_badge(
+                    title_row, item.get("priority", "Medium")
+                )
+            status_badge.grid(row=0, column=2, padx=4)
+            date_row = ctk.CTkFrame(main, fg_color="transparent")
+            date_row.grid(row=1, column=0, sticky="w", pady=(3, 0))
+            if (
+                item["record_type"] == "task"
+                and category == "Assignment"
+                and item.get("deadline")
+            ):
+                due_date = date.fromisoformat(item["deadline"]).strftime("%b %d, %Y")
+                create_badge(date_row, f"Due: {due_date}", "Assignment").pack(
+                    side="left", padx=(0, 6)
+                )
+                if item.get("schedule_blocks"):
+                    ctk.CTkLabel(
+                        date_row,
+                        text=date_text.partition("·")[2].strip(),
+                        anchor="w",
+                        text_color=("gray45", "gray65"),
+                        font=ctk.CTkFont(size=11),
+                    ).pack(side="left")
+            else:
+                ctk.CTkLabel(
+                    date_row,
+                    text=date_text,
+                    anchor="w",
+                    text_color=("gray45", "gray65"),
+                    font=ctk.CTkFont(size=11),
+                ).pack(side="left")
+            detail_values = [
+                str(item.get("teacher") or ""),
+                str(item.get("location") or ""),
+                str(item.get("course") or ""),
+                str(item.get("description") or ""),
+            ]
+            if item["record_type"] == "class":
+                detail_values = [
+                    str(item.get("teacher") or ""),
+                    str(item.get("location") or ""),
+                    str(item.get("description") or ""),
+                ]
+            detail = " · ".join(value for value in detail_values if value)
+            if detail:
+                ctk.CTkLabel(
+                    main,
+                    text=detail,
+                    anchor="w",
+                    text_color=("gray48", "gray62"),
+                    font=ctk.CTkFont(size=10),
+                ).grid(row=2, column=0, sticky="w", pady=(2, 0))
+
+            if item["record_type"] == "task":
+                edit_command = lambda selected=item: self._edit_class(selected)
+                delete_command = lambda identifier=item["id"]: self._delete_task(identifier)
+            elif item["record_type"] == "schedule":
+                edit_command = lambda selected=item: self._edit_class(selected)
+                delete_command = lambda identifier=item["id"]: self._delete_manager_schedule(identifier)
+            else:
+                edit_command = lambda selected=item: self._edit_class(selected)
+                delete_command = lambda identifier=item["id"]: self._delete_class(identifier)
+            actions = ctk.CTkFrame(row, fg_color="transparent")
+            actions.grid(row=0, column=1, rowspan=3, sticky="e", padx=10, pady=7)
+            if item["record_type"] == "task":
+                ctk.CTkButton(
+                    actions,
+                    text="Reopen" if item.get("status") == "Done" else "Complete",
+                    width=78,
+                    height=29,
+                    command=lambda selected=item: self._toggle_task(selected),
+                ).pack(side="left", padx=3)
+            ctk.CTkButton(
+                actions,
+                text="✎ Edit",
+                width=78,
+                height=29,
+                fg_color="transparent",
+                border_width=1,
+                text_color=("gray25", "gray80"),
+                command=edit_command,
+                state="disabled" if item.get("is_fixed_class") else "normal",
+            ).pack(side="left", padx=3)
+            if not item.get("is_fixed_class"):
+                edit_binding = lambda _event, selected=item: self._edit_class(selected)
+
+                def bind_item(widget: Any) -> None:
+                    if isinstance(widget, ctk.CTkButton):
+                        return
+                    widget.bind("<Button-1>", edit_binding)
+                    for child in widget.winfo_children():
+                        bind_item(child)
+
+                bind_item(row)
+            ctk.CTkButton(
+                actions,
+                text="🗑 Delete",
+                width=88,
+                height=29,
+                fg_color="#a83c46",
+                hover_color="#812c34",
+                command=delete_command,
+                state="disabled" if item.get("is_fixed_class") else "normal",
+            ).pack(side="left", padx=3)
+
+    def _set_class_filter(self, value: str) -> None:
+        if value not in (
+            "All", "Class", "Assignment", "Study", "Project", "Exam", "Personal"
+        ):
+            raise ValueError(f"Unknown task filter: {value}")
+        self._class_filter = value
+        self._refresh_classes()
+
+    def _refresh_notes(self) -> None:
+        if not hasattr(self, "notes_list"):
+            return
+        for child in self.notes_list.winfo_children():
+            child.destroy()
+        notes = database.get_class_notes()
+        if not notes:
+            ctk.CTkLabel(
+                self.notes_list,
+                text="Notes and checklist items can attach to any scheduled item.",
+                text_color=("gray45", "gray65"),
+            ).pack(anchor="w", padx=7, pady=7)
+        for note in notes:
+            row = ctk.CTkFrame(self.notes_list, fg_color="transparent")
+            row.pack(fill="x", padx=4, pady=3)
+            description = f"{note.get('course') or 'General'} · {note['note']}"
+            ctk.CTkLabel(
+                row,
+                text=description,
+                anchor="w",
+                wraplength=300,
+                text_color=("gray55", "gray65") if note.get("is_done") else None,
+            ).pack(
+                side="left", fill="x", expand=True, padx=5
+            )
+            ctk.CTkButton(
+                row,
+                text="✓" if note.get("is_done") else "○",
+                width=27,
+                height=25,
+                fg_color="transparent",
+                text_color=("#378259", "#78c49a") if note.get("is_done") else ("gray45", "gray65"),
+                command=lambda selected=note: self._toggle_note_done(selected),
+            ).pack(side="right", padx=1)
+            ctk.CTkButton(
+                row,
+                text="🗑",
+                width=27,
+                height=25,
+                fg_color="transparent",
+                text_color=("#a83c46", "#e6858d"),
+                command=lambda identifier=int(note["id"]): self._delete_note(identifier),
+            ).pack(side="right", padx=1)
+            if not note.get("converted_task_id"):
+                ctk.CTkButton(
+                    row, text="Assignment", width=82, height=27,
+                    command=lambda selected=note: self._quick_convert_note(
+                        selected, "Assignment"
+                    ),
+                ).pack(side="right", padx=3)
+                ctk.CTkButton(
+                    row, text="CT", width=43, height=27,
+                    command=lambda selected=note: self._quick_convert_note(
+                        selected, "Class Test (CT)"
+                    ),
+                ).pack(side="right", padx=3)
+            else:
+                ctk.CTkLabel(
+                    row, text="Added", text_color=("#378259", "#78c49a")
+                ).pack(side="right", padx=8)
+
+    def generate_schedule(self, automatic: bool = False) -> None:
+        try:
+            plan_day = self.schedule_date.get_date()
+            start_text = self.study_start.get().strip()
+            end_text = self.study_end.get().strip()
+        except Exception as exc:
+            self._show_error(str(exc))
+            return
+        self._schedule_revision += 1
+        revision = self._schedule_revision
+        self.generate_button.configure(state="disabled")
+        self.schedule_status.configure(text="Finding free study windows…")
+        manual_items = [
+            item for item in database.get_schedules(plan_day) if item.get("is_manual")
+        ]
+        scheduled_task_ids = {
+            int(item["task_id"]) for item in manual_items if item.get("task_id") is not None
+        }
+        tasks = [
+            task for task in database.get_tasks(include_done=False)
+            if int(task["id"]) not in scheduled_task_ids
+        ]
+        blocks = database.get_class_blocks(plan_day)
+        blocks.extend(
+            {
+                "title": item.get("title") or "Manual study block",
+                "start_time": item["start_time"],
+                "end_time": item["end_time"],
+            }
+            for item in manual_items
+        )
+        future = self.executor.submit(
+            self._make_and_store_schedule,
+            start_text,
+            end_text,
+            tasks,
+            plan_day,
+            blocks,
+            revision,
+        )
+        future.add_done_callback(
+            lambda result: self._schedule_complete(result, revision, automatic)
+        )
+
+    def _make_and_store_schedule(
+        self,
+        start: str,
+        end: str,
+        tasks: list[dict[str, Any]],
+        day: date,
+        blocks: list[dict[str, Any]],
+        revision: int,
+    ) -> list[dict[str, Any]]:
+        plan = ai_planner.generate_schedule(
+            start, end, tasks, day=day, class_blocks=blocks, use_ai=True
+        )
+        with self._schedule_lock:
+            if revision == self._schedule_revision and not self._closing:
+                database.replace_schedule_for_day(day, plan)
+        return plan
+
+    def _schedule_complete(
+        self, future: Future[list[dict[str, Any]]], revision: int, automatic: bool
+    ) -> None:
+        def finish() -> None:
+            if revision != self._schedule_revision:
+                return
+            self.generate_button.configure(state="normal")
+            try:
+                plan = future.result()
+                description = f"{len(plan)} focused block(s) planned."
+                self.schedule_status.configure(text=description)
+                self._refresh_schedule()
+                self._refresh_classes()
+                self._refresh_dashboard()
+                if self.active_page == "Add/Edit Schedule":
+                    self._refresh_day_events()
+                self._refresh_weekly_routine()
+                self._reload_reminder_jobs()
+            except Exception as exc:
+                LOGGER.exception("Schedule generation failed.")
+                self.schedule_status.configure(text="Could not create schedule.")
+                if not automatic:
+                    self._show_error(str(exc))
+
+        self._run_on_ui_thread(finish)
+
+    def _refresh_schedule(self) -> None:
+        if not hasattr(self, "schedule_list"):
+            return
+        for child in self.schedule_list.winfo_children():
+            child.destroy()
+        day = self.schedule_date.get_date()
+        items = database.get_schedules(day)
+        if not items:
+            ctk.CTkLabel(
+                self.schedule_list,
+                text="No study blocks yet. Generate a plan to work around your classes.",
+                text_color=("gray45", "gray65"),
+            ).pack(anchor="w", padx=10, pady=20)
+        for index, item in enumerate(items):
+            card = create_card(self.schedule_list)
+            card.pack(fill="x", padx=2, pady=5)
+            card.grid_columnconfigure(0, weight=1)
+            title = item["title"] or "Study block"
+            ctk.CTkLabel(
+                card, text=title, font=ctk.CTkFont(size=14, weight="bold"), anchor="w"
+            ).grid(row=0, column=0, padx=13, pady=(10, 2), sticky="w")
+            if item.get("category"):
+                create_badge(card, item["category"], item["category"]).grid(
+                    row=0, column=1, padx=5, pady=8
+                )
+            start = _TimeInput(
+                card,
+                datetime.fromisoformat(item["start_time"]).strftime("%H:%M"),
+                title="START TIME",
+            )
+            start.grid(row=0, column=2, padx=4, pady=8)
+            ctk.CTkLabel(card, text="to").grid(row=0, column=3, padx=2)
+            end = _TimeInput(
+                card,
+                datetime.fromisoformat(item["end_time"]).strftime("%H:%M"),
+                title="END TIME",
+            )
+            end.grid(row=0, column=4, padx=4)
+            ctk.CTkButton(
+                card, text="Save time", width=82, height=29,
+                command=lambda selected=item, start_entry=start, end_entry=end: self._save_schedule_time(
+                    selected, start_entry.get(), end_entry.get()
+                ),
+            ).grid(row=0, column=5, padx=5)
+            ctk.CTkButton(
+                card, text="↑", width=34, height=29,
+                command=lambda selected=index: self._move_schedule(selected, -1),
+            ).grid(row=0, column=6, padx=(5, 2))
+            ctk.CTkButton(
+                card, text="↓", width=34, height=29,
+                command=lambda selected=index: self._move_schedule(selected, 1),
+            ).grid(row=0, column=7, padx=(2, 10))
+            duration = int(item["estimated_minutes"] or 30)
+            ctk.CTkLabel(
+                card, text=f"{duration} min · conflict-aware plan",
+                text_color=("gray45", "gray65"), anchor="w",
+            ).grid(row=1, column=0, columnspan=8, padx=13, pady=(0, 8), sticky="w")
+
+    def _save_schedule_time(self, item: dict[str, Any], start_text: str, end_text: str) -> None:
+        try:
+            day = date.fromisoformat(item["start_time"][:10])
+            start = datetime.combine(day, datetime.strptime(start_text.strip(), "%H:%M").time())
+            end = datetime.combine(day, datetime.strptime(end_text.strip(), "%H:%M").time())
+            if end <= start:
+                raise ValueError("End time must be after start time.")
+            if day == self.schedule_date.get_date():
+                window_start = datetime.combine(
+                    day, datetime.strptime(self.study_start.get().strip(), "%H:%M").time()
+                )
+                window_end = datetime.combine(
+                    day, datetime.strptime(self.study_end.get().strip(), "%H:%M").time()
+                )
+                if start < window_start or end > window_end:
+                    raise ValueError("Keep the block inside your available study hours.")
+            for block in database.get_class_blocks(day):
+                busy_start = datetime.fromisoformat(block["start_time"])
+                busy_end = datetime.fromisoformat(block["end_time"])
+                if start < busy_end and end > busy_start:
+                    raise ValueError(f"This time overlaps your {block['title']} class.")
+            for other in database.get_schedules(day):
+                if other["id"] == item["id"]:
+                    continue
+                other_start = datetime.fromisoformat(other["start_time"])
+                other_end = datetime.fromisoformat(other["end_time"])
+                if start < other_end and end > other_start:
+                    raise ValueError(f"This time overlaps {other['title']}.")
+            database.update_schedule(int(item["id"]), start.isoformat(), end.isoformat())
+            self._refresh_schedule()
+            self._refresh_classes()
+            self._refresh_dashboard()
+            self._refresh_weekly_routine()
+            self._reload_reminder_jobs()
+        except ValueError as exc:
+            self._show_error(str(exc))
+        except Exception:
+            LOGGER.exception("Could not adjust schedule block.")
+            self._show_error("Could not adjust this schedule block.")
+
+    def _move_schedule(self, index: int, offset: int) -> None:
+        items = database.get_schedules(self.schedule_date.get_date())
+        target = index + offset
+        if not 0 <= target < len(items):
+            return
+        items[index], items[target] = items[target], items[index]
+        try:
+            day = self.schedule_date.get_date()
+            busy = [
+                (datetime.fromisoformat(block["start_time"]), datetime.fromisoformat(block["end_time"]))
+                for block in database.get_class_blocks(day)
+            ]
+            cursor = datetime.fromisoformat(items[0]["start_time"])
+            window_end = datetime.combine(
+                day, datetime.strptime(self.study_end.get().strip(), "%H:%M").time()
+            )
+            rebuilt = []
+            for item in items:
+                duration = max(int(item["estimated_minutes"] or 30), 1)
+                while True:
+                    end = cursor + timedelta(minutes=duration)
+                    conflict = next(
+                        ((busy_start, busy_end) for busy_start, busy_end in busy
+                         if cursor < busy_end and end > busy_start),
+                        None,
+                    )
+                    if conflict is None:
+                        break
+                    cursor = conflict[1]
+                if end > window_end:
+                    raise ValueError("These tasks do not fit in the available study hours.")
+                rebuilt.append(
+                    {
+                        "task_id": item["task_id"],
+                        "start_time": cursor.isoformat(timespec="minutes"),
+                        "end_time": end.isoformat(timespec="minutes"),
+                        "is_manual": bool(item.get("is_manual")),
+                    }
+                )
+                cursor = end
+            database.replace_schedule_for_day(day, rebuilt, preserve_manual=False)
+            self._refresh_schedule()
+            self._refresh_classes()
+            self._refresh_dashboard()
+            self._refresh_weekly_routine()
+            self._reload_reminder_jobs()
+        except Exception:
+            LOGGER.exception("Could not reorder schedule blocks.")
+            self._show_error("Could not reorder schedule blocks.")
+
+    def save_settings(self) -> None:
+        try:
+            values: dict[str, str | int] = {}
+            limits = {"days": 365, "hours": 23, "minutes": 59}
+            for prefix, entries in self.lead_time_entries.items():
+                for unit, entry in entries.items():
+                    try:
+                        value = int(entry.get().strip())
+                    except ValueError as exc:
+                        raise ValueError(
+                            f"{prefix.title()} alert {unit} must be a whole number."
+                        ) from exc
+                    if not 0 <= value <= limits[unit]:
+                        raise ValueError(
+                            f"{prefix.title()} alert {unit} must be between 0 and {limits[unit]}."
+                        )
+                    values[f"{prefix}_lead_{unit}"] = value
+            if hasattr(self, "study_start"):
+                values["study_start"] = self.study_start.get().strip()
+                values["study_end"] = self.study_end.get().strip()
+            goal = int(self.goal_entry.get().strip())
+            if goal < 1:
+                raise ValueError("Study goal must be at least one minute.")
+            values["study_goal_minutes"] = goal
+            values["display_name"] = self.display_name_entry.get().strip()
+            values["appearance"] = self.theme_menu.get()
+            values["alarm_sound_path"] = self.alarm_sound_path
+            database.set_settings(values)
+            self.settings = database.get_settings()
+            if not self._reload_reminder_jobs():
+                return
+            self._show_info("Settings saved.")
+        except ValueError as exc:
+            self._show_error(str(exc))
+        except Exception:
+            LOGGER.exception("Could not save settings.")
+            self._show_error("Settings could not be saved.")
+
+    def _set_theme(self, mode: str) -> None:
+        ctk.set_appearance_mode(mode)
+        database.set_settings({"appearance": mode})
+        if hasattr(self, "calendar"):
+            self._style_calendar()
+
+    def _style_calendar(self) -> None:
+        dark = ctk.get_appearance_mode() == "Dark"
+        colors = (
+            {
+                "background": "#171f2b",
+                "foreground": "#e7edf5",
+                "headersbackground": "#222d3b",
+                "headersforeground": "#aab9ca",
+                "selectbackground": "#3379c6",
+                "selectforeground": "#ffffff",
+                "normalbackground": "#171f2b",
+                "normalforeground": "#e7edf5",
+                "weekendbackground": "#1d2735",
+                "weekendforeground": "#c0cad6",
+                "bordercolor": "#293445",
+                "othermonthbackground": "#141b25",
+                "othermonthforeground": "#667383",
+            }
+            if dark
+            else {
+                "background": "#ffffff",
+                "foreground": "#24364b",
+                "headersbackground": "#eef3f8",
+                "headersforeground": "#52657b",
+                "selectbackground": "#3379c6",
+                "selectforeground": "#ffffff",
+                "normalbackground": "#ffffff",
+                "normalforeground": "#24364b",
+                "weekendbackground": "#f7f9fc",
+                "weekendforeground": "#52657b",
+                "bordercolor": "#e2e8ef",
+                "othermonthbackground": "#f5f7fa",
+                "othermonthforeground": "#9aa6b2",
+            }
+        )
+        self.calendar.configure(**colors)
+
+    def refresh_all(self) -> None:
+        if self._closing:
+            return
+        self._refresh_dashboard()
+        self._refresh_schedule()
+        self._refresh_calendar()
+        self._refresh_weekly_routine()
+        if hasattr(self, "notifier"):
+            self._reload_reminder_jobs()
+
+    def _reload_reminder_jobs(self) -> bool:
+        if self.notifier.reload_jobs():
+            return True
+        LOGGER.error("Saved planner changes, but reminder jobs could not be refreshed.")
+        self._show_error(
+            "Changes were saved, but reminder jobs could not be refreshed. "
+            "Please check the application log."
+        )
+        return False
+
+    def _refresh_dashboard(self) -> None:
+        if not hasattr(self, "kpi_pending"):
+            return
+        tasks = database.get_tasks()
+        progress = database.get_progress()
+        self.kpi_pending.configure(text=str(progress["pending"]))
+        self.kpi_upcoming.configure(text=str(progress["upcoming"]))
+        goal = int(self.settings.get("study_goal_minutes", "120"))
+        completed = progress["minutes_today"]
+        self.goal_text.configure(text=f"{completed} / {goal} min")
+        self.goal_bar.set(min(completed / goal, 1.0))
+        recommended = ai_planner.get_recommended_task(tasks)
+        self.sidebar.update_summary(
+            progress["pending"],
+            progress["upcoming"],
+            recommended["title"] if recommended else "",
+        )
+        if recommended:
+            self.focus_title.configure(text=recommended["title"])
+            details = [
+                recommended["category"],
+                recommended["priority"] + " priority",
+                f"{recommended['estimated_minutes']} min",
+            ]
+            if recommended.get("course"):
+                details.append(recommended["course"])
+            if recommended.get("deadline"):
+                details.append("Due " + recommended["deadline"])
+            self.focus_subtitle.configure(text="  ·  ".join(details))
+        else:
+            self.focus_title.configure(text="You're all caught up.")
+            self.focus_subtitle.configure(text="Add an assignment or study goal whenever you're ready.")
+        for child in self.dashboard_timeline.winfo_children():
+            child.destroy()
+        events = database.get_day_events(date.today())
+        if not events:
+            ctk.CTkLabel(
+                self.dashboard_timeline,
+                text="Your classes and study blocks will show up here.",
+                text_color=("gray45", "gray65"),
+            ).pack(anchor="w", padx=8, pady=12)
+        for event in events:
+            row = ctk.CTkFrame(self.dashboard_timeline, fg_color="transparent")
+            row.pack(fill="x", padx=5, pady=4)
+            ctk.CTkLabel(
+                row, text=event["time"], width=100, anchor="w",
+                text_color=("gray45", "gray65"), font=ctk.CTkFont(size=11),
+            ).pack(side="left", padx=5)
+            accent = ctk.CTkFrame(
+                row,
+                width=3,
+                height=34,
+                fg_color=CATEGORY_COLORS.get(
+                    "Class" if event["event_type"] == "class" else "Study",
+                    CATEGORY_COLORS["Study"],
+                )[2],
+            )
+            accent.pack(side="left", fill="y", padx=(0, 9))
+            text = ctk.CTkFrame(row, fg_color="transparent")
+            text.pack(side="left", fill="x", expand=True)
+            ctk.CTkLabel(
+                text, text=event["title"], anchor="w",
+                font=ctk.CTkFont(size=12, weight="bold"),
+            ).pack(anchor="w")
+            ctk.CTkLabel(
+                text,
+                text=event["detail"] or event["event_type"].replace("_", " ").title(),
+                anchor="w",
+                text_color=("gray45", "gray65"),
+                font=ctk.CTkFont(size=10),
+            ).pack(anchor="w")
+
+    def _refresh_clock(self) -> None:
+        if self._closing:
+            return
+        self.clock_label.configure(text=datetime.now().strftime("%A, %B %d · %I:%M %p"))
+        self.root.after(60_000, self._refresh_clock)
+
+    def _on_reminder(self, event: dict[str, object]) -> None:
+        title = str(event.get("title", "Planner reminder"))
+        self._run_on_ui_thread(
+            lambda: self.clock_label.configure(text=f"Reminder · {title}")
+        )
+
+    def _show_alarm_popup(
+        self, event: dict[str, object], message: str
+    ) -> None:
+        self._run_on_ui_thread(
+            lambda: self._open_alarm_popup(event, message)
+        )
+
+    def _open_alarm_popup(
+        self, event: dict[str, object], message: str
+    ) -> None:
+        if self._alarm_popup is not None:
+            try:
+                if self._alarm_popup.winfo_exists():
+                    when = datetime.fromisoformat(str(event["start_time"])).strftime(
+                        "%b %d, %Y · %I:%M %p"
+                    )
+                    self._alarm_title_label.configure(
+                        text=str(event.get("title", "Planner reminder"))
+                    )
+                    self._alarm_detail_label.configure(
+                        text=f"{event.get('category', 'Task')} · {when}\n{message}"
+                    )
+                    self._alarm_popup.lift()
+                    return
+            except Exception:
+                LOGGER.debug("Could not update the existing alarm window.")
+        popup = ctk.CTkToplevel(self.root)
+        popup.title("Planner alarm")
+        popup.geometry("480x250")
+        popup.resizable(False, False)
+        popup.attributes("-topmost", True)
+        popup.transient(self.root)
+        self._alarm_popup = popup
+        when = datetime.fromisoformat(str(event["start_time"])).strftime(
+            "%b %d, %Y · %I:%M %p"
+        )
+        ctk.CTkLabel(
+            popup,
+            text="ALARM ALERT",
+            text_color="#e11d48",
+            font=ctk.CTkFont(size=11, weight="bold"),
+        ).pack(anchor="w", padx=25, pady=(22, 6))
+        self._alarm_title_label = ctk.CTkLabel(
+            popup,
+            text=str(event.get("title", "Planner reminder")),
+            font=ctk.CTkFont(size=21, weight="bold"),
+            wraplength=420,
+            anchor="w",
+            justify="left",
+        )
+        self._alarm_title_label.pack(fill="x", padx=25, pady=(0, 7))
+        self._alarm_detail_label = ctk.CTkLabel(
+            popup,
+            text=f"{event.get('category', 'Task')} · {when}\n{message}",
+            text_color=("gray35", "gray72"),
+            wraplength=420,
+            anchor="w",
+            justify="left",
+        )
+        self._alarm_detail_label.pack(fill="x", padx=25, pady=(0, 17))
+        buttons = ctk.CTkFrame(popup, fg_color="transparent")
+        buttons.pack(fill="x", padx=25, pady=(0, 20))
+
+        def close_popup() -> None:
+            current = self._alarm_popup
+            self._alarm_popup = None
+            self._alarm_title_label = None
+            self._alarm_detail_label = None
+            if current is not None:
+                current.destroy()
+
+        def stop_alarm() -> None:
+            try:
+                self.notifier.stop_alarm()
+            except Exception:
+                LOGGER.exception("Could not save alarm acknowledgement.")
+                self._show_error(
+                    "The alarm stopped, but its acknowledgement could not be saved."
+                )
+            finally:
+                close_popup()
+
+        def snooze_alarm() -> None:
+            try:
+                self.notifier.snooze_alarm(5)
+            except Exception:
+                LOGGER.exception("Could not save or schedule the snoozed alarm.")
+                self._show_error(
+                    "The alarm stopped, but it could not be snoozed. Please check "
+                    "your saved schedule."
+                )
+            finally:
+                close_popup()
+
+        ctk.CTkButton(
+            buttons,
+            text="STOP ALARM",
+            height=42,
+            fg_color="#d62839",
+            hover_color="#a61e2d",
+            command=stop_alarm,
+        ).pack(side="right", padx=(8, 0))
+        ctk.CTkButton(
+            buttons,
+            text="SNOOZE (5 MIN)",
+            height=42,
+            fg_color=("gray75", "gray30"),
+            hover_color=("gray65", "gray38"),
+            command=snooze_alarm,
+        ).pack(side="right")
+        popup.protocol("WM_DELETE_WINDOW", stop_alarm)
+
+    def _run_on_ui_thread(self, callback: Any) -> None:
+        if self._closing:
+            return
+        try:
+            self.root.after(0, callback)
+        except Exception:
+            LOGGER.debug("Skipped UI callback during shutdown.")
+
+    def _auto_recalculate(self) -> None:
+        if (
+            hasattr(self, "schedule_date")
+            and not self._closing
+            and self.schedule_date.get_date() == date.today()
+            and self.active_page != "Settings"
+        ):
+            self.generate_schedule(automatic=True)
+
+    def _show_error(self, message: str) -> None:
+        if self._closing:
+            return
+        dialog = ctk.CTkToplevel(self.root)
+        dialog.title("StudyFlow")
+        dialog.geometry("420x160")
+        dialog.transient(self.root)
+        dialog.grab_set()
+        ctk.CTkLabel(dialog, text=message, wraplength=370, justify="left").pack(
+            padx=22, pady=(25, 16), fill="x"
+        )
+        ctk.CTkButton(dialog, text="OK", command=dialog.destroy).pack(
+            anchor="e", padx=22, pady=(0, 18)
+        )
+
+    def _show_info(self, message: str) -> None:
+        self._show_error(message)
+
+    def _confirm(self, message: str) -> bool:
+        dialog = ctk.CTkInputDialog(text=f"{message}\nType DELETE to confirm:", title="Confirm")
+        return dialog.get_input() == "DELETE"
+
+    @staticmethod
+    def _create_tray_image() -> Image.Image:
+        image = Image.new("RGB", (64, 64), "#2563a6")
+        draw = ImageDraw.Draw(image)
+        draw.rounded_rectangle((7, 7, 57, 57), radius=13, fill="#2563a6")
+        draw.line((18, 33, 27, 42, 46, 21), fill="white", width=5)
+        return image
+
+    def hide_to_tray(self) -> None:
+        self.root.withdraw()
+        if self._tray_icon is not None:
+            return
+        menu = pystray.Menu(
+            pystray.MenuItem(
+                "Show StudyFlow",
+                lambda _icon, _item: self._run_on_ui_thread(self.show_app),
+            ),
+            pystray.MenuItem(
+                "Quit",
+                lambda _icon, _item: self._run_on_ui_thread(self.quit),
+            ),
+        )
+        self._tray_icon = pystray.Icon(
+            "studyflow", self._create_tray_image(), APP_TITLE, menu
+        )
+        self._tray_thread = threading.Thread(
+            target=self._tray_icon.run, name="studyflow-tray", daemon=True
+        )
+        self._tray_thread.start()
+
+    def _on_minimize(self, _event: object) -> None:
+        if not self._closing:
+            try:
+                if self.root.state() == "iconic":
+                    self.hide_to_tray()
+            except Exception:
+                LOGGER.debug("Could not inspect minimized window state.")
+
+    def show_app(self) -> None:
+        self.root.deiconify()
+        self.root.lift()
+        if self._tray_icon is not None:
+            self._tray_icon.stop()
+            self._tray_icon = None
+
+    def quit(self) -> None:
+        if self._closing:
+            return
+        self._closing = True
+        self.notifier.stop()
+        if self._tray_icon is not None:
+            self._tray_icon.stop()
+            self._tray_icon = None
+        self.executor.shutdown(wait=False, cancel_futures=True)
+        self.root.destroy()
+
+    def run(self) -> None:
+        self.root.mainloop()
+
+
+def main() -> None:
+    logging.basicConfig(
+        level=os.getenv("LOG_LEVEL", "INFO").upper(),
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+        handlers=[
+            logging.StreamHandler(),
+            logging.FileHandler("study_planner.log", encoding="utf-8"),
+        ],
+    )
+    try:
+        StudyPlannerApp().run()
+    except Exception:
+        LOGGER.exception("Application startup failed.")
+        raise
+
+
+if __name__ == "__main__":
+    main()

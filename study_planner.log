@@ -1,0 +1,656 @@
+2026-11-19 03:48:48,482 INFO apscheduler.scheduler: Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-11-19 03:48:48,482 INFO apscheduler.scheduler: Added job "VoiceNotifier.check_due_tasks" to job store "default"
+2026-11-19 03:48:48,482 INFO apscheduler.scheduler: Scheduler started
+2026-11-19 03:49:18,503 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 03:49:48 +06)" (scheduled at 2026-11-19 03:49:18.482803+06:00)
+2026-11-19 03:49:18,510 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 03:49:48 +06)" executed successfully
+2026-11-19 03:49:48,491 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 03:50:18 +06)" (scheduled at 2026-11-19 03:49:48.482803+06:00)
+2026-11-19 03:49:48,494 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 03:50:18 +06)" executed successfully
+2026-11-19 03:50:18,495 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 03:50:48 +06)" (scheduled at 2026-11-19 03:50:18.482803+06:00)
+2026-11-19 03:50:18,502 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 03:50:48 +06)" executed successfully
+2026-11-19 03:50:48,497 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 03:51:18 +06)" (scheduled at 2026-11-19 03:50:48.482803+06:00)
+2026-11-19 03:50:48,508 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 03:51:18 +06)" executed successfully
+2026-11-19 03:51:18,490 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 03:51:48 +06)" (scheduled at 2026-11-19 03:51:18.482803+06:00)
+2026-11-19 03:51:18,500 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 03:51:48 +06)" executed successfully
+2026-11-19 03:51:48,498 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 03:52:18 +06)" (scheduled at 2026-11-19 03:51:48.482803+06:00)
+2026-11-19 03:51:48,509 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 03:52:18 +06)" executed successfully
+2026-11-19 03:52:18,497 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 03:52:48 +06)" (scheduled at 2026-11-19 03:52:18.482803+06:00)
+2026-11-19 03:52:18,498 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 03:52:48 +06)" executed successfully
+2026-11-19 03:52:24,153 WARNING ai_scheduler: AI schedule generation failed; using offline ordering: OPENAI_API_KEY is not configured.
+2026-11-19 03:52:48,498 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 03:53:18 +06)" (scheduled at 2026-11-19 03:52:48.482803+06:00)
+2026-11-19 03:52:48,504 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 03:53:18 +06)" executed successfully
+2026-11-19 03:53:18,492 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 03:53:48 +06)" (scheduled at 2026-11-19 03:53:18.482803+06:00)
+2026-11-19 03:53:18,492 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 03:53:48 +06)" executed successfully
+2026-11-19 03:53:48,491 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 03:54:18 +06)" (scheduled at 2026-11-19 03:53:48.482803+06:00)
+2026-11-19 03:53:48,491 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 03:54:18 +06)" executed successfully
+2026-11-19 03:54:18,486 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 03:54:48 +06)" (scheduled at 2026-11-19 03:54:18.482803+06:00)
+2026-11-19 03:54:18,490 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 03:54:48 +06)" executed successfully
+2026-11-19 03:54:48,484 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 03:55:18 +06)" (scheduled at 2026-11-19 03:54:48.482803+06:00)
+2026-11-19 03:54:48,484 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 03:55:18 +06)" executed successfully
+2026-11-19 03:55:18,486 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 03:55:48 +06)" (scheduled at 2026-11-19 03:55:18.482803+06:00)
+2026-11-19 03:55:18,495 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 03:55:48 +06)" executed successfully
+2026-11-19 03:55:48,496 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 03:56:18 +06)" (scheduled at 2026-11-19 03:55:48.482803+06:00)
+2026-11-19 03:55:48,500 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 03:56:18 +06)" executed successfully
+2026-11-19 03:56:18,486 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 03:56:48 +06)" (scheduled at 2026-11-19 03:56:18.482803+06:00)
+2026-11-19 03:56:18,496 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 03:56:48 +06)" executed successfully
+2026-11-19 03:56:48,494 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 03:57:18 +06)" (scheduled at 2026-11-19 03:56:48.482803+06:00)
+2026-11-19 03:56:48,502 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 03:57:18 +06)" executed successfully
+2026-11-19 03:57:18,489 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 03:57:48 +06)" (scheduled at 2026-11-19 03:57:18.482803+06:00)
+2026-11-19 03:57:18,494 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 03:57:48 +06)" executed successfully
+2026-11-19 03:57:48,487 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 03:58:18 +06)" (scheduled at 2026-11-19 03:57:48.482803+06:00)
+2026-11-19 03:57:48,491 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 03:58:18 +06)" executed successfully
+2026-11-19 03:58:18,497 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 03:58:48 +06)" (scheduled at 2026-11-19 03:58:18.482803+06:00)
+2026-11-19 03:58:18,497 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 03:58:48 +06)" executed successfully
+2026-11-19 03:58:48,490 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 03:59:18 +06)" (scheduled at 2026-11-19 03:58:48.482803+06:00)
+2026-11-19 03:58:48,500 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 03:59:18 +06)" executed successfully
+2026-11-19 03:59:18,495 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 03:59:48 +06)" (scheduled at 2026-11-19 03:59:18.482803+06:00)
+2026-11-19 03:59:18,500 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 03:59:48 +06)" executed successfully
+2026-11-19 03:59:48,484 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:00:18 +06)" (scheduled at 2026-11-19 03:59:48.482803+06:00)
+2026-11-19 03:59:48,491 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:00:18 +06)" executed successfully
+2026-11-19 04:00:18,494 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:00:48 +06)" (scheduled at 2026-11-19 04:00:18.482803+06:00)
+2026-11-19 04:00:18,500 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:00:48 +06)" executed successfully
+2026-11-19 04:00:48,492 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:01:18 +06)" (scheduled at 2026-11-19 04:00:48.482803+06:00)
+2026-11-19 04:00:48,494 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:01:18 +06)" executed successfully
+2026-11-19 04:01:18,496 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:01:48 +06)" (scheduled at 2026-11-19 04:01:18.482803+06:00)
+2026-11-19 04:01:18,518 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:01:48 +06)" executed successfully
+2026-11-19 04:01:48,489 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:02:18 +06)" (scheduled at 2026-11-19 04:01:48.482803+06:00)
+2026-11-19 04:01:48,494 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:02:18 +06)" executed successfully
+2026-11-19 04:02:18,486 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:02:48 +06)" (scheduled at 2026-11-19 04:02:18.482803+06:00)
+2026-11-19 04:02:18,494 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:02:48 +06)" executed successfully
+2026-11-19 04:02:48,491 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:03:18 +06)" (scheduled at 2026-11-19 04:02:48.482803+06:00)
+2026-11-19 04:02:48,501 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:03:18 +06)" executed successfully
+2026-11-19 04:03:18,494 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:03:48 +06)" (scheduled at 2026-11-19 04:03:18.482803+06:00)
+2026-11-19 04:03:18,500 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:03:48 +06)" executed successfully
+2026-11-19 04:03:48,499 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:04:18 +06)" (scheduled at 2026-11-19 04:03:48.482803+06:00)
+2026-11-19 04:03:48,515 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:04:18 +06)" executed successfully
+2026-11-19 04:04:18,492 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:04:48 +06)" (scheduled at 2026-11-19 04:04:18.482803+06:00)
+2026-11-19 04:04:18,510 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:04:48 +06)" executed successfully
+2026-11-19 04:04:48,490 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:05:18 +06)" (scheduled at 2026-11-19 04:04:48.482803+06:00)
+2026-11-19 04:04:48,504 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:05:18 +06)" executed successfully
+2026-11-19 04:05:18,484 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:05:48 +06)" (scheduled at 2026-11-19 04:05:18.482803+06:00)
+2026-11-19 04:05:18,494 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:05:48 +06)" executed successfully
+2026-11-19 04:05:48,496 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:06:18 +06)" (scheduled at 2026-11-19 04:05:48.482803+06:00)
+2026-11-19 04:05:48,512 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:06:18 +06)" executed successfully
+2026-11-19 04:06:18,495 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:06:48 +06)" (scheduled at 2026-11-19 04:06:18.482803+06:00)
+2026-11-19 04:06:18,514 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:06:48 +06)" executed successfully
+2026-11-19 04:06:48,494 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:07:18 +06)" (scheduled at 2026-11-19 04:06:48.482803+06:00)
+2026-11-19 04:06:48,507 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:07:18 +06)" executed successfully
+2026-11-19 04:07:18,491 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:07:48 +06)" (scheduled at 2026-11-19 04:07:18.482803+06:00)
+2026-11-19 04:07:18,505 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:07:48 +06)" executed successfully
+2026-11-19 04:07:48,489 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:08:18 +06)" (scheduled at 2026-11-19 04:07:48.482803+06:00)
+2026-11-19 04:07:48,505 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:08:18 +06)" executed successfully
+2026-11-19 04:08:18,485 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:08:48 +06)" (scheduled at 2026-11-19 04:08:18.482803+06:00)
+2026-11-19 04:08:18,490 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:08:48 +06)" executed successfully
+2026-11-19 04:08:48,486 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:09:18 +06)" (scheduled at 2026-11-19 04:08:48.482803+06:00)
+2026-11-19 04:08:48,491 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:09:18 +06)" executed successfully
+2026-11-19 04:09:18,494 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:09:48 +06)" (scheduled at 2026-11-19 04:09:18.482803+06:00)
+2026-11-19 04:09:18,506 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:09:48 +06)" executed successfully
+2026-11-19 04:09:48,488 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:10:18 +06)" (scheduled at 2026-11-19 04:09:48.482803+06:00)
+2026-11-19 04:09:48,495 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:10:18 +06)" executed successfully
+2026-11-19 04:10:18,485 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:10:48 +06)" (scheduled at 2026-11-19 04:10:18.482803+06:00)
+2026-11-19 04:10:18,491 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:10:48 +06)" executed successfully
+2026-11-19 04:10:48,494 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:11:18 +06)" (scheduled at 2026-11-19 04:10:48.482803+06:00)
+2026-11-19 04:10:48,504 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:11:18 +06)" executed successfully
+2026-11-19 04:11:18,486 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:11:48 +06)" (scheduled at 2026-11-19 04:11:18.482803+06:00)
+2026-11-19 04:11:18,494 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:11:48 +06)" executed successfully
+2026-11-19 04:11:48,494 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:12:18 +06)" (scheduled at 2026-11-19 04:11:48.482803+06:00)
+2026-11-19 04:11:48,502 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:12:18 +06)" executed successfully
+2026-11-19 04:12:18,484 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:12:48 +06)" (scheduled at 2026-11-19 04:12:18.482803+06:00)
+2026-11-19 04:12:18,491 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:12:48 +06)" executed successfully
+2026-11-19 04:12:48,497 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:13:18 +06)" (scheduled at 2026-11-19 04:12:48.482803+06:00)
+2026-11-19 04:12:48,505 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:13:18 +06)" executed successfully
+2026-11-19 04:13:18,490 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:13:48 +06)" (scheduled at 2026-11-19 04:13:18.482803+06:00)
+2026-11-19 04:13:18,507 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:13:48 +06)" executed successfully
+2026-11-19 04:13:48,485 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:14:18 +06)" (scheduled at 2026-11-19 04:13:48.482803+06:00)
+2026-11-19 04:13:48,501 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:14:18 +06)" executed successfully
+2026-11-19 04:14:18,491 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:14:48 +06)" (scheduled at 2026-11-19 04:14:18.482803+06:00)
+2026-11-19 04:14:18,502 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:14:48 +06)" executed successfully
+2026-11-19 04:14:48,498 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:15:18 +06)" (scheduled at 2026-11-19 04:14:48.482803+06:00)
+2026-11-19 04:14:48,517 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:15:18 +06)" executed successfully
+2026-11-19 04:15:18,494 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:15:48 +06)" (scheduled at 2026-11-19 04:15:18.482803+06:00)
+2026-11-19 04:15:18,505 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:15:48 +06)" executed successfully
+2026-11-19 04:15:48,486 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:16:18 +06)" (scheduled at 2026-11-19 04:15:48.482803+06:00)
+2026-11-19 04:15:48,491 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:16:18 +06)" executed successfully
+2026-11-19 04:16:18,496 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:16:48 +06)" (scheduled at 2026-11-19 04:16:18.482803+06:00)
+2026-11-19 04:16:18,501 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:16:48 +06)" executed successfully
+2026-11-19 04:16:48,486 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:17:18 +06)" (scheduled at 2026-11-19 04:16:48.482803+06:00)
+2026-11-19 04:16:48,491 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:17:18 +06)" executed successfully
+2026-11-19 04:17:18,495 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:17:48 +06)" (scheduled at 2026-11-19 04:17:18.482803+06:00)
+2026-11-19 04:17:18,512 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:17:48 +06)" executed successfully
+2026-11-19 04:17:48,490 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:18:18 +06)" (scheduled at 2026-11-19 04:17:48.482803+06:00)
+2026-11-19 04:17:48,495 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:18:18 +06)" executed successfully
+2026-11-19 04:18:18,497 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:18:48 +06)" (scheduled at 2026-11-19 04:18:18.482803+06:00)
+2026-11-19 04:18:18,503 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:18:48 +06)" executed successfully
+2026-11-19 04:18:48,494 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:19:18 +06)" (scheduled at 2026-11-19 04:18:48.482803+06:00)
+2026-11-19 04:18:48,512 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:19:18 +06)" executed successfully
+2026-11-19 04:19:18,486 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:19:48 +06)" (scheduled at 2026-11-19 04:19:18.482803+06:00)
+2026-11-19 04:19:18,501 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:19:48 +06)" executed successfully
+2026-11-19 04:19:48,495 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:20:18 +06)" (scheduled at 2026-11-19 04:19:48.482803+06:00)
+2026-11-19 04:19:48,509 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:20:18 +06)" executed successfully
+2026-11-19 04:20:18,489 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:20:48 +06)" (scheduled at 2026-11-19 04:20:18.482803+06:00)
+2026-11-19 04:20:18,503 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:20:48 +06)" executed successfully
+2026-11-19 04:20:48,497 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:21:18 +06)" (scheduled at 2026-11-19 04:20:48.482803+06:00)
+2026-11-19 04:20:48,510 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:21:18 +06)" executed successfully
+2026-11-19 04:21:18,497 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:21:48 +06)" (scheduled at 2026-11-19 04:21:18.482803+06:00)
+2026-11-19 04:21:18,507 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:21:48 +06)" executed successfully
+2026-11-19 04:21:48,493 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:22:18 +06)" (scheduled at 2026-11-19 04:21:48.482803+06:00)
+2026-11-19 04:21:48,502 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:22:18 +06)" executed successfully
+2026-11-19 04:22:18,490 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:22:48 +06)" (scheduled at 2026-11-19 04:22:18.482803+06:00)
+2026-11-19 04:22:18,497 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:22:48 +06)" executed successfully
+2026-11-19 04:22:48,487 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:23:18 +06)" (scheduled at 2026-11-19 04:22:48.482803+06:00)
+2026-11-19 04:22:48,492 INFO apscheduler.executors.default: Job "VoiceNotifier.check_due_tasks (trigger: interval[0:00:30], next run at: 2026-11-19 04:23:18 +06)" executed successfully
+2026-11-19 04:23:32,229 INFO apscheduler.scheduler: Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-11-19 04:23:32,235 INFO apscheduler.scheduler: Added job "VoiceNotifier.check_reminders" to job store "default"
+2026-11-19 04:23:32,235 INFO apscheduler.scheduler: Scheduler started
+2026-11-19 04:24:02,237 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-19 04:24:32 +06)" (scheduled at 2026-11-19 04:24:02.229446+06:00)
+2026-11-19 04:24:02,253 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-19 04:24:32 +06)" executed successfully
+2026-11-19 04:24:32,236 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-19 04:25:02 +06)" (scheduled at 2026-11-19 04:24:32.229446+06:00)
+2026-11-19 04:24:32,258 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-19 04:25:02 +06)" executed successfully
+2026-11-19 04:25:02,231 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-19 04:25:32 +06)" (scheduled at 2026-11-19 04:25:02.229446+06:00)
+2026-11-19 04:25:02,245 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-19 04:25:32 +06)" executed successfully
+2026-11-19 04:25:32,236 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-19 04:26:02 +06)" (scheduled at 2026-11-19 04:25:32.229446+06:00)
+2026-11-19 04:25:32,260 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-19 04:26:02 +06)" executed successfully
+2026-11-19 04:26:02,238 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-19 04:26:32 +06)" (scheduled at 2026-11-19 04:26:02.229446+06:00)
+2026-11-19 04:26:02,262 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-19 04:26:32 +06)" executed successfully
+2026-11-19 04:26:32,243 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-19 04:27:02 +06)" (scheduled at 2026-11-19 04:26:32.229446+06:00)
+2026-11-19 04:26:32,270 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-19 04:27:02 +06)" executed successfully
+2026-11-19 04:27:02,243 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-19 04:27:32 +06)" (scheduled at 2026-11-19 04:27:02.229446+06:00)
+2026-11-19 04:27:02,260 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-19 04:27:32 +06)" executed successfully
+2026-11-19 04:27:32,246 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-19 04:28:02 +06)" (scheduled at 2026-11-19 04:27:32.229446+06:00)
+2026-11-19 04:27:32,268 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-19 04:28:02 +06)" executed successfully
+2026-11-19 04:28:02,236 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-19 04:28:32 +06)" (scheduled at 2026-11-19 04:28:02.229446+06:00)
+2026-11-19 04:28:02,256 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-19 04:28:32 +06)" executed successfully
+2026-11-19 04:28:32,238 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-19 04:29:02 +06)" (scheduled at 2026-11-19 04:28:32.229446+06:00)
+2026-11-19 04:28:32,255 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-19 04:29:02 +06)" executed successfully
+2026-11-19 04:29:02,244 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-19 04:29:32 +06)" (scheduled at 2026-11-19 04:29:02.229446+06:00)
+2026-11-19 04:29:02,261 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-19 04:29:32 +06)" executed successfully
+2026-11-19 04:29:32,231 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-19 04:30:02 +06)" (scheduled at 2026-11-19 04:29:32.229446+06:00)
+2026-11-19 04:29:32,253 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-19 04:30:02 +06)" executed successfully
+2026-11-19 04:29:59,193 WARNING ai_scheduler: AI schedule unavailable; using offline ordering: OPENAI_API_KEY is not set.
+2026-11-19 04:30:02,234 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-19 04:30:32 +06)" (scheduled at 2026-11-19 04:30:02.229446+06:00)
+2026-11-19 04:30:02,261 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-19 04:30:32 +06)" executed successfully
+2026-11-19 04:30:32,240 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-19 04:31:02 +06)" (scheduled at 2026-11-19 04:30:32.229446+06:00)
+2026-11-19 04:30:32,256 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-19 04:31:02 +06)" executed successfully
+2026-11-19 04:31:02,237 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-19 04:31:32 +06)" (scheduled at 2026-11-19 04:31:02.229446+06:00)
+2026-11-19 04:31:02,259 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-19 04:31:32 +06)" executed successfully
+2026-11-19 04:31:32,234 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-19 04:32:02 +06)" (scheduled at 2026-11-19 04:31:32.229446+06:00)
+2026-11-19 04:31:32,250 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-19 04:32:02 +06)" executed successfully
+2026-11-19 04:32:02,237 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-19 04:32:32 +06)" (scheduled at 2026-11-19 04:32:02.229446+06:00)
+2026-11-19 04:32:02,252 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-19 04:32:32 +06)" executed successfully
+2026-11-19 04:32:32,231 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-19 04:33:02 +06)" (scheduled at 2026-11-19 04:32:32.229446+06:00)
+2026-11-19 04:32:32,252 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-19 04:33:02 +06)" executed successfully
+2026-11-19 04:33:02,230 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-19 04:33:32 +06)" (scheduled at 2026-11-19 04:33:02.229446+06:00)
+2026-11-19 04:33:02,258 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-19 04:33:32 +06)" executed successfully
+2026-11-19 04:33:07,534 WARNING ai_scheduler: AI schedule unavailable; using offline ordering: OPENAI_API_KEY is not set.
+2026-11-19 04:33:32,235 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-19 04:34:02 +06)" (scheduled at 2026-11-19 04:33:32.229446+06:00)
+2026-11-19 04:33:32,268 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-19 04:34:02 +06)" executed successfully
+2026-11-19 04:34:02,240 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-19 04:34:32 +06)" (scheduled at 2026-11-19 04:34:02.229446+06:00)
+2026-11-19 04:34:02,262 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-19 04:34:32 +06)" executed successfully
+2026-11-28 16:21:45,933 INFO apscheduler.scheduler: Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-11-28 16:21:45,935 INFO apscheduler.scheduler: Added job "VoiceNotifier.check_reminders" to job store "default"
+2026-11-28 16:21:45,935 INFO apscheduler.scheduler: Scheduler started
+2026-11-28 16:21:47,495 WARNING ai_planner: AI schedule unavailable; using offline ordering: OPENAI_API_KEY is not set.
+2026-11-28 16:22:15,940 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:22:45 +06)" (scheduled at 2026-11-28 16:22:15.933338+06:00)
+2026-11-28 16:22:15,950 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:22:45 +06)" executed successfully
+2026-11-28 16:22:45,948 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:23:15 +06)" (scheduled at 2026-11-28 16:22:45.933338+06:00)
+2026-11-28 16:22:45,958 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:23:15 +06)" executed successfully
+2026-11-28 16:23:15,948 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:23:45 +06)" (scheduled at 2026-11-28 16:23:15.933338+06:00)
+2026-11-28 16:23:15,959 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:23:45 +06)" executed successfully
+2026-11-28 16:23:45,937 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:24:15 +06)" (scheduled at 2026-11-28 16:23:45.933338+06:00)
+2026-11-28 16:23:45,974 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:24:15 +06)" executed successfully
+2026-11-28 16:24:15,945 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:24:45 +06)" (scheduled at 2026-11-28 16:24:15.933338+06:00)
+2026-11-28 16:24:15,990 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:24:45 +06)" executed successfully
+2026-11-28 16:24:45,935 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:25:15 +06)" (scheduled at 2026-11-28 16:24:45.933338+06:00)
+2026-11-28 16:24:45,942 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:25:15 +06)" executed successfully
+2026-11-28 16:25:15,945 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:25:45 +06)" (scheduled at 2026-11-28 16:25:15.933338+06:00)
+2026-11-28 16:25:15,954 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:25:45 +06)" executed successfully
+2026-11-28 16:25:45,939 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:26:15 +06)" (scheduled at 2026-11-28 16:25:45.933338+06:00)
+2026-11-28 16:25:45,946 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:26:15 +06)" executed successfully
+2026-11-28 16:26:15,949 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:26:45 +06)" (scheduled at 2026-11-28 16:26:15.933338+06:00)
+2026-11-28 16:26:15,982 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:26:45 +06)" executed successfully
+2026-11-28 16:26:45,933 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:27:15 +06)" (scheduled at 2026-11-28 16:26:45.933338+06:00)
+2026-11-28 16:26:45,941 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:27:15 +06)" executed successfully
+2026-11-28 16:27:15,934 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:27:45 +06)" (scheduled at 2026-11-28 16:27:15.933338+06:00)
+2026-11-28 16:27:15,968 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:27:45 +06)" executed successfully
+2026-11-28 16:27:45,944 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:28:15 +06)" (scheduled at 2026-11-28 16:27:45.933338+06:00)
+2026-11-28 16:27:45,977 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:28:15 +06)" executed successfully
+2026-11-28 16:28:15,936 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:28:45 +06)" (scheduled at 2026-11-28 16:28:15.933338+06:00)
+2026-11-28 16:28:15,970 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:28:45 +06)" executed successfully
+2026-11-28 16:28:45,944 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:29:15 +06)" (scheduled at 2026-11-28 16:28:45.933338+06:00)
+2026-11-28 16:28:45,961 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:29:15 +06)" executed successfully
+2026-11-28 16:29:15,936 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:29:45 +06)" (scheduled at 2026-11-28 16:29:15.933338+06:00)
+2026-11-28 16:29:15,943 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:29:45 +06)" executed successfully
+2026-11-28 16:29:45,945 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:30:15 +06)" (scheduled at 2026-11-28 16:29:45.933338+06:00)
+2026-11-28 16:29:45,952 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:30:15 +06)" executed successfully
+2026-11-28 16:30:15,938 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:30:45 +06)" (scheduled at 2026-11-28 16:30:15.933338+06:00)
+2026-11-28 16:30:15,958 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:30:45 +06)" executed successfully
+2026-11-28 16:30:45,948 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:31:15 +06)" (scheduled at 2026-11-28 16:30:45.933338+06:00)
+2026-11-28 16:30:45,972 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:31:15 +06)" executed successfully
+2026-11-28 16:31:15,939 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:31:45 +06)" (scheduled at 2026-11-28 16:31:15.933338+06:00)
+2026-11-28 16:31:15,940 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:31:45 +06)" executed successfully
+2026-11-28 16:31:45,940 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:32:15 +06)" (scheduled at 2026-11-28 16:31:45.933338+06:00)
+2026-11-28 16:31:45,948 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:32:15 +06)" executed successfully
+2026-11-28 16:32:15,941 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:32:45 +06)" (scheduled at 2026-11-28 16:32:15.933338+06:00)
+2026-11-28 16:32:15,947 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:32:45 +06)" executed successfully
+2026-11-28 16:32:45,934 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:33:15 +06)" (scheduled at 2026-11-28 16:32:45.933338+06:00)
+2026-11-28 16:32:45,936 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:33:15 +06)" executed successfully
+2026-11-28 16:33:15,940 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:33:45 +06)" (scheduled at 2026-11-28 16:33:15.933338+06:00)
+2026-11-28 16:33:15,970 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:33:45 +06)" executed successfully
+2026-11-28 16:33:45,936 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:34:15 +06)" (scheduled at 2026-11-28 16:33:45.933338+06:00)
+2026-11-28 16:33:45,945 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:34:15 +06)" executed successfully
+2026-11-28 16:34:15,934 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:34:45 +06)" (scheduled at 2026-11-28 16:34:15.933338+06:00)
+2026-11-28 16:34:15,948 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:34:45 +06)" executed successfully
+2026-11-28 16:34:45,935 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:35:15 +06)" (scheduled at 2026-11-28 16:34:45.933338+06:00)
+2026-11-28 16:34:45,943 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:35:15 +06)" executed successfully
+2026-11-28 16:35:15,942 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:35:45 +06)" (scheduled at 2026-11-28 16:35:15.933338+06:00)
+2026-11-28 16:35:15,950 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:35:45 +06)" executed successfully
+2026-11-28 16:35:45,943 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:36:15 +06)" (scheduled at 2026-11-28 16:35:45.933338+06:00)
+2026-11-28 16:35:45,961 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:36:15 +06)" executed successfully
+2026-11-28 16:36:15,940 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:36:45 +06)" (scheduled at 2026-11-28 16:36:15.933338+06:00)
+2026-11-28 16:36:15,949 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:36:45 +06)" executed successfully
+2026-11-28 16:36:45,944 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:37:15 +06)" (scheduled at 2026-11-28 16:36:45.933338+06:00)
+2026-11-28 16:36:45,962 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:37:15 +06)" executed successfully
+2026-11-28 16:37:15,938 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:37:45 +06)" (scheduled at 2026-11-28 16:37:15.933338+06:00)
+2026-11-28 16:37:15,956 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:37:45 +06)" executed successfully
+2026-11-28 16:37:45,943 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:38:15 +06)" (scheduled at 2026-11-28 16:37:45.933338+06:00)
+2026-11-28 16:37:45,952 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:38:15 +06)" executed successfully
+2026-11-28 16:38:15,936 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:38:45 +06)" (scheduled at 2026-11-28 16:38:15.933338+06:00)
+2026-11-28 16:38:15,944 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:38:45 +06)" executed successfully
+2026-11-28 16:38:45,936 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:39:15 +06)" (scheduled at 2026-11-28 16:38:45.933338+06:00)
+2026-11-28 16:38:45,954 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:39:15 +06)" executed successfully
+2026-11-28 16:39:15,938 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:39:45 +06)" (scheduled at 2026-11-28 16:39:15.933338+06:00)
+2026-11-28 16:39:15,946 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:39:45 +06)" executed successfully
+2026-11-28 16:39:40,666 INFO apscheduler.scheduler: Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-11-28 16:39:40,666 INFO apscheduler.scheduler: Added job "VoiceNotifier.check_reminders" to job store "default"
+2026-11-28 16:39:40,666 INFO apscheduler.scheduler: Scheduler started
+2026-11-28 16:39:41,901 WARNING ai_planner: AI schedule unavailable; using offline ordering: OPENAI_API_KEY is not set.
+2026-11-28 16:40:10,677 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:40:40 +06)" (scheduled at 2026-11-28 16:40:10.665942+06:00)
+2026-11-28 16:40:10,701 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:40:40 +06)" executed successfully
+2026-11-28 16:40:40,678 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:41:10 +06)" (scheduled at 2026-11-28 16:40:40.665942+06:00)
+2026-11-28 16:40:40,678 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:41:10 +06)" executed successfully
+2026-11-28 16:41:10,677 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:41:40 +06)" (scheduled at 2026-11-28 16:41:10.665942+06:00)
+2026-11-28 16:41:10,684 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:41:40 +06)" executed successfully
+2026-11-28 16:41:40,681 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:42:10 +06)" (scheduled at 2026-11-28 16:41:40.665942+06:00)
+2026-11-28 16:41:40,697 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:42:10 +06)" executed successfully
+2026-11-28 16:42:10,674 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:42:40 +06)" (scheduled at 2026-11-28 16:42:10.665942+06:00)
+2026-11-28 16:42:10,683 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:42:40 +06)" executed successfully
+2026-11-28 16:42:40,676 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:43:10 +06)" (scheduled at 2026-11-28 16:42:40.665942+06:00)
+2026-11-28 16:42:40,693 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:43:10 +06)" executed successfully
+2026-11-28 16:43:10,671 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:43:40 +06)" (scheduled at 2026-11-28 16:43:10.665942+06:00)
+2026-11-28 16:43:10,693 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:43:40 +06)" executed successfully
+2026-11-28 16:43:40,667 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:44:10 +06)" (scheduled at 2026-11-28 16:43:40.665942+06:00)
+2026-11-28 16:43:40,667 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:44:10 +06)" executed successfully
+2026-11-28 16:44:10,678 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:44:40 +06)" (scheduled at 2026-11-28 16:44:10.665942+06:00)
+2026-11-28 16:44:10,702 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:44:40 +06)" executed successfully
+2026-11-28 16:44:40,681 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:45:10 +06)" (scheduled at 2026-11-28 16:44:40.665942+06:00)
+2026-11-28 16:44:40,688 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:45:10 +06)" executed successfully
+2026-11-28 16:45:10,681 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:45:40 +06)" (scheduled at 2026-11-28 16:45:10.665942+06:00)
+2026-11-28 16:45:10,697 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:45:40 +06)" executed successfully
+2026-11-28 16:45:40,673 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:46:10 +06)" (scheduled at 2026-11-28 16:45:40.665942+06:00)
+2026-11-28 16:45:40,695 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:46:10 +06)" executed successfully
+2026-11-28 16:46:10,679 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:46:40 +06)" (scheduled at 2026-11-28 16:46:10.665942+06:00)
+2026-11-28 16:46:10,695 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:46:40 +06)" executed successfully
+2026-11-28 16:46:40,676 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:47:10 +06)" (scheduled at 2026-11-28 16:46:40.665942+06:00)
+2026-11-28 16:46:40,682 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:47:10 +06)" executed successfully
+2026-11-28 16:47:10,668 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:47:40 +06)" (scheduled at 2026-11-28 16:47:10.665942+06:00)
+2026-11-28 16:47:10,675 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:47:40 +06)" executed successfully
+2026-11-28 16:47:40,678 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:48:10 +06)" (scheduled at 2026-11-28 16:47:40.665942+06:00)
+2026-11-28 16:47:40,683 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:48:10 +06)" executed successfully
+2026-11-28 16:48:10,675 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:48:40 +06)" (scheduled at 2026-11-28 16:48:10.665942+06:00)
+2026-11-28 16:48:10,695 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:48:40 +06)" executed successfully
+2026-11-28 16:48:40,679 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:49:10 +06)" (scheduled at 2026-11-28 16:48:40.665942+06:00)
+2026-11-28 16:48:40,694 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:49:10 +06)" executed successfully
+2026-11-28 16:49:10,676 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:49:40 +06)" (scheduled at 2026-11-28 16:49:10.665942+06:00)
+2026-11-28 16:49:10,692 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:49:40 +06)" executed successfully
+2026-11-28 16:49:40,681 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:50:10 +06)" (scheduled at 2026-11-28 16:49:40.665942+06:00)
+2026-11-28 16:49:40,683 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:50:10 +06)" executed successfully
+2026-11-28 16:50:10,671 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:50:40 +06)" (scheduled at 2026-11-28 16:50:10.665942+06:00)
+2026-11-28 16:50:10,687 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:50:40 +06)" executed successfully
+2026-11-28 16:50:40,683 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:51:10 +06)" (scheduled at 2026-11-28 16:50:40.665942+06:00)
+2026-11-28 16:50:40,693 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:51:10 +06)" executed successfully
+2026-11-28 16:51:10,679 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:51:40 +06)" (scheduled at 2026-11-28 16:51:10.665942+06:00)
+2026-11-28 16:51:10,715 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:51:40 +06)" executed successfully
+2026-11-28 16:51:40,671 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:52:10 +06)" (scheduled at 2026-11-28 16:51:40.665942+06:00)
+2026-11-28 16:51:40,706 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:52:10 +06)" executed successfully
+2026-11-28 16:52:10,680 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:52:40 +06)" (scheduled at 2026-11-28 16:52:10.665942+06:00)
+2026-11-28 16:52:10,711 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:52:40 +06)" executed successfully
+2026-11-28 16:52:40,674 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:53:10 +06)" (scheduled at 2026-11-28 16:52:40.665942+06:00)
+2026-11-28 16:52:40,708 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:53:10 +06)" executed successfully
+2026-11-28 16:53:10,684 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:53:40 +06)" (scheduled at 2026-11-28 16:53:10.665942+06:00)
+2026-11-28 16:53:10,715 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:53:40 +06)" executed successfully
+2026-11-28 16:53:40,676 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:54:10 +06)" (scheduled at 2026-11-28 16:53:40.665942+06:00)
+2026-11-28 16:53:40,707 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:54:10 +06)" executed successfully
+2026-11-28 16:54:10,668 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:54:40 +06)" (scheduled at 2026-11-28 16:54:10.665942+06:00)
+2026-11-28 16:54:10,702 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:54:40 +06)" executed successfully
+2026-11-28 16:54:40,677 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:55:10 +06)" (scheduled at 2026-11-28 16:54:40.665942+06:00)
+2026-11-28 16:54:40,711 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:55:10 +06)" executed successfully
+2026-11-28 16:55:10,671 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:55:40 +06)" (scheduled at 2026-11-28 16:55:10.665942+06:00)
+2026-11-28 16:55:10,702 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:55:40 +06)" executed successfully
+2026-11-28 16:55:40,666 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:56:10 +06)" (scheduled at 2026-11-28 16:55:40.665942+06:00)
+2026-11-28 16:55:40,690 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:56:10 +06)" executed successfully
+2026-11-28 16:56:10,669 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:56:40 +06)" (scheduled at 2026-11-28 16:56:10.665942+06:00)
+2026-11-28 16:56:10,677 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:56:40 +06)" executed successfully
+2026-11-28 16:56:40,667 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:57:10 +06)" (scheduled at 2026-11-28 16:56:40.665942+06:00)
+2026-11-28 16:56:40,678 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:57:10 +06)" executed successfully
+2026-11-28 16:57:10,673 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:57:40 +06)" (scheduled at 2026-11-28 16:57:10.665942+06:00)
+2026-11-28 16:57:10,686 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:57:40 +06)" executed successfully
+2026-11-28 16:57:40,668 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:58:10 +06)" (scheduled at 2026-11-28 16:57:40.665942+06:00)
+2026-11-28 16:57:40,680 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:58:10 +06)" executed successfully
+2026-11-28 16:58:10,670 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:58:40 +06)" (scheduled at 2026-11-28 16:58:10.665942+06:00)
+2026-11-28 16:58:10,676 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:58:40 +06)" executed successfully
+2026-11-28 16:58:40,668 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:59:10 +06)" (scheduled at 2026-11-28 16:58:40.665942+06:00)
+2026-11-28 16:58:40,679 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:59:10 +06)" executed successfully
+2026-11-28 16:59:10,677 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:59:40 +06)" (scheduled at 2026-11-28 16:59:10.665942+06:00)
+2026-11-28 16:59:10,687 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 16:59:40 +06)" executed successfully
+2026-11-28 16:59:40,669 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:00:10 +06)" (scheduled at 2026-11-28 16:59:40.665942+06:00)
+2026-11-28 16:59:40,681 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:00:10 +06)" executed successfully
+2026-11-28 17:00:10,681 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:00:40 +06)" (scheduled at 2026-11-28 17:00:10.665942+06:00)
+2026-11-28 17:00:10,704 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:00:40 +06)" executed successfully
+2026-11-28 17:00:40,669 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:01:10 +06)" (scheduled at 2026-11-28 17:00:40.665942+06:00)
+2026-11-28 17:00:40,678 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:01:10 +06)" executed successfully
+2026-11-28 17:01:10,680 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:01:40 +06)" (scheduled at 2026-11-28 17:01:10.665942+06:00)
+2026-11-28 17:01:10,698 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:01:40 +06)" executed successfully
+2026-11-28 17:01:40,674 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:02:10 +06)" (scheduled at 2026-11-28 17:01:40.665942+06:00)
+2026-11-28 17:01:40,684 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:02:10 +06)" executed successfully
+2026-11-28 17:02:10,669 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:02:40 +06)" (scheduled at 2026-11-28 17:02:10.665942+06:00)
+2026-11-28 17:02:10,677 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:02:40 +06)" executed successfully
+2026-11-28 17:02:40,675 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:03:10 +06)" (scheduled at 2026-11-28 17:02:40.665942+06:00)
+2026-11-28 17:02:40,687 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:03:10 +06)" executed successfully
+2026-11-28 17:03:10,673 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:03:40 +06)" (scheduled at 2026-11-28 17:03:10.665942+06:00)
+2026-11-28 17:03:10,692 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:03:40 +06)" executed successfully
+2026-11-28 17:03:40,678 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:04:10 +06)" (scheduled at 2026-11-28 17:03:40.665942+06:00)
+2026-11-28 17:03:40,694 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:04:10 +06)" executed successfully
+2026-11-28 17:04:10,667 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:04:40 +06)" (scheduled at 2026-11-28 17:04:10.665942+06:00)
+2026-11-28 17:04:10,676 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:04:40 +06)" executed successfully
+2026-11-28 17:04:40,678 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:05:10 +06)" (scheduled at 2026-11-28 17:04:40.665942+06:00)
+2026-11-28 17:04:40,687 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:05:10 +06)" executed successfully
+2026-11-28 17:05:10,670 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:05:40 +06)" (scheduled at 2026-11-28 17:05:10.665942+06:00)
+2026-11-28 17:05:10,678 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:05:40 +06)" executed successfully
+2026-11-28 17:05:40,666 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:06:10 +06)" (scheduled at 2026-11-28 17:05:40.665942+06:00)
+2026-11-28 17:05:40,675 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:06:10 +06)" executed successfully
+2026-11-28 17:06:10,667 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:06:40 +06)" (scheduled at 2026-11-28 17:06:10.665942+06:00)
+2026-11-28 17:06:10,675 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:06:40 +06)" executed successfully
+2026-11-28 17:06:40,667 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:07:10 +06)" (scheduled at 2026-11-28 17:06:40.665942+06:00)
+2026-11-28 17:06:40,675 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:07:10 +06)" executed successfully
+2026-11-28 17:07:10,672 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:07:40 +06)" (scheduled at 2026-11-28 17:07:10.665942+06:00)
+2026-11-28 17:07:10,683 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:07:40 +06)" executed successfully
+2026-11-28 17:07:40,667 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:08:10 +06)" (scheduled at 2026-11-28 17:07:40.665942+06:00)
+2026-11-28 17:07:40,675 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:08:10 +06)" executed successfully
+2026-11-28 17:08:10,677 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:08:40 +06)" (scheduled at 2026-11-28 17:08:10.665942+06:00)
+2026-11-28 17:08:10,689 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:08:40 +06)" executed successfully
+2026-11-28 17:08:40,671 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:09:10 +06)" (scheduled at 2026-11-28 17:08:40.665942+06:00)
+2026-11-28 17:08:40,692 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:09:10 +06)" executed successfully
+2026-11-28 17:09:10,669 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:09:40 +06)" (scheduled at 2026-11-28 17:09:10.665942+06:00)
+2026-11-28 17:09:10,684 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:09:40 +06)" executed successfully
+2026-11-28 17:09:40,671 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:10:10 +06)" (scheduled at 2026-11-28 17:09:40.665942+06:00)
+2026-11-28 17:09:40,683 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:10:10 +06)" executed successfully
+2026-11-28 17:10:10,672 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:10:40 +06)" (scheduled at 2026-11-28 17:10:10.665942+06:00)
+2026-11-28 17:10:10,715 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:10:40 +06)" executed successfully
+2026-11-28 17:10:40,669 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:11:10 +06)" (scheduled at 2026-11-28 17:10:40.665942+06:00)
+2026-11-28 17:10:40,707 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:11:10 +06)" executed successfully
+2026-11-28 17:11:10,670 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:11:40 +06)" (scheduled at 2026-11-28 17:11:10.665942+06:00)
+2026-11-28 17:11:10,681 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:11:40 +06)" executed successfully
+2026-11-28 17:11:40,670 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:12:10 +06)" (scheduled at 2026-11-28 17:11:40.665942+06:00)
+2026-11-28 17:11:40,703 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:12:10 +06)" executed successfully
+2026-11-28 17:12:10,677 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:12:40 +06)" (scheduled at 2026-11-28 17:12:10.665942+06:00)
+2026-11-28 17:12:10,690 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:12:40 +06)" executed successfully
+2026-11-28 17:12:40,673 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:13:10 +06)" (scheduled at 2026-11-28 17:12:40.665942+06:00)
+2026-11-28 17:12:40,699 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:13:10 +06)" executed successfully
+2026-11-28 17:13:10,681 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:13:40 +06)" (scheduled at 2026-11-28 17:13:10.665942+06:00)
+2026-11-28 17:13:10,706 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:13:40 +06)" executed successfully
+2026-11-28 17:13:30,717 INFO apscheduler.scheduler: Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-11-28 17:13:30,719 INFO apscheduler.scheduler: Added job "VoiceNotifier.check_reminders" to job store "default"
+2026-11-28 17:13:30,719 INFO apscheduler.scheduler: Scheduler started
+2026-11-28 17:13:33,954 WARNING ai_planner: AI schedule unavailable; using offline ordering: OPENAI_API_KEY is not set.
+2026-11-28 17:14:00,721 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:14:30 +06)" (scheduled at 2026-11-28 17:14:00.717764+06:00)
+2026-11-28 17:14:00,741 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:14:30 +06)" executed successfully
+2026-11-28 17:14:30,729 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:15:00 +06)" (scheduled at 2026-11-28 17:14:30.717764+06:00)
+2026-11-28 17:14:30,754 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:15:00 +06)" executed successfully
+2026-11-28 17:15:00,725 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:15:30 +06)" (scheduled at 2026-11-28 17:15:00.717764+06:00)
+2026-11-28 17:15:00,747 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:15:30 +06)" executed successfully
+2026-11-28 17:15:30,720 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:16:00 +06)" (scheduled at 2026-11-28 17:15:30.717764+06:00)
+2026-11-28 17:15:30,746 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:16:00 +06)" executed successfully
+2026-11-28 17:16:00,730 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:16:30 +06)" (scheduled at 2026-11-28 17:16:00.717764+06:00)
+2026-11-28 17:16:00,749 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:16:30 +06)" executed successfully
+2026-11-28 17:16:30,720 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:17:00 +06)" (scheduled at 2026-11-28 17:16:30.717764+06:00)
+2026-11-28 17:16:30,736 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:17:00 +06)" executed successfully
+2026-11-28 17:17:00,723 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:17:30 +06)" (scheduled at 2026-11-28 17:17:00.717764+06:00)
+2026-11-28 17:17:00,748 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:17:30 +06)" executed successfully
+2026-11-28 17:17:30,732 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:18:00 +06)" (scheduled at 2026-11-28 17:17:30.717764+06:00)
+2026-11-28 17:17:30,757 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:18:00 +06)" executed successfully
+2026-11-28 17:18:00,720 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:18:30 +06)" (scheduled at 2026-11-28 17:18:00.717764+06:00)
+2026-11-28 17:18:00,745 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:18:30 +06)" executed successfully
+2026-11-28 17:18:30,721 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:19:00 +06)" (scheduled at 2026-11-28 17:18:30.717764+06:00)
+2026-11-28 17:18:30,737 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:19:00 +06)" executed successfully
+2026-11-28 17:19:00,734 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:19:30 +06)" (scheduled at 2026-11-28 17:19:00.717764+06:00)
+2026-11-28 17:19:00,754 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:19:30 +06)" executed successfully
+2026-11-28 17:19:30,727 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:20:00 +06)" (scheduled at 2026-11-28 17:19:30.717764+06:00)
+2026-11-28 17:19:30,743 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:20:00 +06)" executed successfully
+2026-11-28 17:20:00,732 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:20:30 +06)" (scheduled at 2026-11-28 17:20:00.717764+06:00)
+2026-11-28 17:20:00,758 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:20:30 +06)" executed successfully
+2026-11-28 17:20:30,733 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:21:00 +06)" (scheduled at 2026-11-28 17:20:30.717764+06:00)
+2026-11-28 17:20:30,763 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:21:00 +06)" executed successfully
+2026-11-28 17:21:00,725 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:21:30 +06)" (scheduled at 2026-11-28 17:21:00.717764+06:00)
+2026-11-28 17:21:00,751 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:21:30 +06)" executed successfully
+2026-11-28 17:21:30,730 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:22:00 +06)" (scheduled at 2026-11-28 17:21:30.717764+06:00)
+2026-11-28 17:21:30,751 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:22:00 +06)" executed successfully
+2026-11-28 17:22:00,718 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:22:30 +06)" (scheduled at 2026-11-28 17:22:00.717764+06:00)
+2026-11-28 17:22:00,743 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:22:30 +06)" executed successfully
+2026-11-28 17:22:30,724 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:23:00 +06)" (scheduled at 2026-11-28 17:22:30.717764+06:00)
+2026-11-28 17:22:30,752 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:23:00 +06)" executed successfully
+2026-11-28 17:23:00,719 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:23:30 +06)" (scheduled at 2026-11-28 17:23:00.717764+06:00)
+2026-11-28 17:23:00,745 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:23:30 +06)" executed successfully
+2026-11-28 17:23:30,720 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:24:00 +06)" (scheduled at 2026-11-28 17:23:30.717764+06:00)
+2026-11-28 17:23:30,749 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:24:00 +06)" executed successfully
+2026-11-28 17:24:00,725 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:24:30 +06)" (scheduled at 2026-11-28 17:24:00.717764+06:00)
+2026-11-28 17:24:00,744 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:24:30 +06)" executed successfully
+2026-11-28 17:24:30,728 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:25:00 +06)" (scheduled at 2026-11-28 17:24:30.717764+06:00)
+2026-11-28 17:24:30,749 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:25:00 +06)" executed successfully
+2026-11-28 17:25:00,732 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:25:30 +06)" (scheduled at 2026-11-28 17:25:00.717764+06:00)
+2026-11-28 17:25:00,762 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:25:30 +06)" executed successfully
+2026-11-28 17:25:30,719 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:26:00 +06)" (scheduled at 2026-11-28 17:25:30.717764+06:00)
+2026-11-28 17:25:30,746 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:26:00 +06)" executed successfully
+2026-11-28 17:26:00,730 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:26:30 +06)" (scheduled at 2026-11-28 17:26:00.717764+06:00)
+2026-11-28 17:26:00,762 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:26:30 +06)" executed successfully
+2026-11-28 17:26:30,722 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:27:00 +06)" (scheduled at 2026-11-28 17:26:30.717764+06:00)
+2026-11-28 17:26:30,751 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:27:00 +06)" executed successfully
+2026-11-28 17:27:00,725 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:27:30 +06)" (scheduled at 2026-11-28 17:27:00.717764+06:00)
+2026-11-28 17:27:00,745 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:27:30 +06)" executed successfully
+2026-11-28 17:27:30,724 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:28:00 +06)" (scheduled at 2026-11-28 17:27:30.717764+06:00)
+2026-11-28 17:27:30,740 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:28:00 +06)" executed successfully
+2026-11-28 17:28:00,730 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:28:30 +06)" (scheduled at 2026-11-28 17:28:00.717764+06:00)
+2026-11-28 17:28:00,771 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:28:30 +06)" executed successfully
+2026-11-28 17:28:30,721 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:29:00 +06)" (scheduled at 2026-11-28 17:28:30.717764+06:00)
+2026-11-28 17:28:30,753 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:29:00 +06)" executed successfully
+2026-11-28 17:29:00,734 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:29:30 +06)" (scheduled at 2026-11-28 17:29:00.717764+06:00)
+2026-11-28 17:29:00,750 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:29:30 +06)" executed successfully
+2026-11-28 17:29:30,722 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:30:00 +06)" (scheduled at 2026-11-28 17:29:30.717764+06:00)
+2026-11-28 17:29:30,756 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:30:00 +06)" executed successfully
+2026-11-28 17:30:00,720 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:30:30 +06)" (scheduled at 2026-11-28 17:30:00.717764+06:00)
+2026-11-28 17:30:00,755 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:30:30 +06)" executed successfully
+2026-11-28 17:30:30,724 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:31:00 +06)" (scheduled at 2026-11-28 17:30:30.717764+06:00)
+2026-11-28 17:30:30,756 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:31:00 +06)" executed successfully
+2026-11-28 17:31:00,722 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:31:30 +06)" (scheduled at 2026-11-28 17:31:00.717764+06:00)
+2026-11-28 17:31:00,756 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:31:30 +06)" executed successfully
+2026-11-28 17:31:30,731 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:32:00 +06)" (scheduled at 2026-11-28 17:31:30.717764+06:00)
+2026-11-28 17:31:30,764 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:32:00 +06)" executed successfully
+2026-11-28 17:32:00,719 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:32:30 +06)" (scheduled at 2026-11-28 17:32:00.717764+06:00)
+2026-11-28 17:32:00,755 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:32:30 +06)" executed successfully
+2026-11-28 17:32:30,732 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:33:00 +06)" (scheduled at 2026-11-28 17:32:30.717764+06:00)
+2026-11-28 17:32:30,763 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:33:00 +06)" executed successfully
+2026-11-28 17:33:00,719 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:33:30 +06)" (scheduled at 2026-11-28 17:33:00.717764+06:00)
+2026-11-28 17:33:00,752 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:33:30 +06)" executed successfully
+2026-11-28 17:33:30,732 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:34:00 +06)" (scheduled at 2026-11-28 17:33:30.717764+06:00)
+2026-11-28 17:33:30,768 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:34:00 +06)" executed successfully
+2026-11-28 17:34:00,722 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:34:30 +06)" (scheduled at 2026-11-28 17:34:00.717764+06:00)
+2026-11-28 17:34:00,750 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:34:30 +06)" executed successfully
+2026-11-28 17:34:30,734 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:35:00 +06)" (scheduled at 2026-11-28 17:34:30.717764+06:00)
+2026-11-28 17:34:30,766 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:35:00 +06)" executed successfully
+2026-11-28 17:35:00,729 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:35:30 +06)" (scheduled at 2026-11-28 17:35:00.717764+06:00)
+2026-11-28 17:35:00,762 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:35:30 +06)" executed successfully
+2026-11-28 17:35:30,718 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:36:00 +06)" (scheduled at 2026-11-28 17:35:30.717764+06:00)
+2026-11-28 17:35:30,750 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:36:00 +06)" executed successfully
+2026-11-28 17:36:00,727 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:36:30 +06)" (scheduled at 2026-11-28 17:36:00.717764+06:00)
+2026-11-28 17:36:00,759 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:36:30 +06)" executed successfully
+2026-11-28 17:36:30,720 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:37:00 +06)" (scheduled at 2026-11-28 17:36:30.717764+06:00)
+2026-11-28 17:36:30,744 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:37:00 +06)" executed successfully
+2026-11-28 17:37:00,728 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:37:30 +06)" (scheduled at 2026-11-28 17:37:00.717764+06:00)
+2026-11-28 17:37:00,762 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:37:30 +06)" executed successfully
+2026-11-28 17:37:30,725 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:38:00 +06)" (scheduled at 2026-11-28 17:37:30.717764+06:00)
+2026-11-28 17:37:30,761 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:38:00 +06)" executed successfully
+2026-11-28 17:38:00,729 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:38:30 +06)" (scheduled at 2026-11-28 17:38:00.717764+06:00)
+2026-11-28 17:38:00,762 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:38:30 +06)" executed successfully
+2026-11-28 17:38:30,723 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:39:00 +06)" (scheduled at 2026-11-28 17:38:30.717764+06:00)
+2026-11-28 17:38:30,755 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:39:00 +06)" executed successfully
+2026-11-28 17:39:00,721 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:39:30 +06)" (scheduled at 2026-11-28 17:39:00.717764+06:00)
+2026-11-28 17:39:00,753 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:39:30 +06)" executed successfully
+2026-11-28 17:39:30,729 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:40:00 +06)" (scheduled at 2026-11-28 17:39:30.717764+06:00)
+2026-11-28 17:39:30,761 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:40:00 +06)" executed successfully
+2026-11-28 17:40:00,734 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:40:30 +06)" (scheduled at 2026-11-28 17:40:00.717764+06:00)
+2026-11-28 17:40:00,769 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:40:30 +06)" executed successfully
+2026-11-28 17:40:30,729 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:41:00 +06)" (scheduled at 2026-11-28 17:40:30.717764+06:00)
+2026-11-28 17:40:30,763 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:41:00 +06)" executed successfully
+2026-11-28 17:41:00,719 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:41:30 +06)" (scheduled at 2026-11-28 17:41:00.717764+06:00)
+2026-11-28 17:41:00,750 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:41:30 +06)" executed successfully
+2026-11-28 17:41:30,734 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:42:00 +06)" (scheduled at 2026-11-28 17:41:30.717764+06:00)
+2026-11-28 17:41:30,765 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:42:00 +06)" executed successfully
+2026-11-28 17:42:00,721 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:42:30 +06)" (scheduled at 2026-11-28 17:42:00.717764+06:00)
+2026-11-28 17:42:00,753 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:42:30 +06)" executed successfully
+2026-11-28 17:42:30,730 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:43:00 +06)" (scheduled at 2026-11-28 17:42:30.717764+06:00)
+2026-11-28 17:42:30,762 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:43:00 +06)" executed successfully
+2026-11-28 17:43:00,722 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:43:30 +06)" (scheduled at 2026-11-28 17:43:00.717764+06:00)
+2026-11-28 17:43:00,755 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:43:30 +06)" executed successfully
+2026-11-28 17:43:30,730 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:44:00 +06)" (scheduled at 2026-11-28 17:43:30.717764+06:00)
+2026-11-28 17:43:30,761 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:44:00 +06)" executed successfully
+2026-11-28 17:44:00,721 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:44:30 +06)" (scheduled at 2026-11-28 17:44:00.717764+06:00)
+2026-11-28 17:44:00,739 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:44:30 +06)" executed successfully
+2026-11-28 17:44:30,734 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:45:00 +06)" (scheduled at 2026-11-28 17:44:30.717764+06:00)
+2026-11-28 17:44:30,766 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:45:00 +06)" executed successfully
+2026-11-28 17:45:00,721 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:45:30 +06)" (scheduled at 2026-11-28 17:45:00.717764+06:00)
+2026-11-28 17:45:00,755 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:45:30 +06)" executed successfully
+2026-11-28 17:45:30,723 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:46:00 +06)" (scheduled at 2026-11-28 17:45:30.717764+06:00)
+2026-11-28 17:45:30,759 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:46:00 +06)" executed successfully
+2026-11-28 17:46:00,726 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:46:30 +06)" (scheduled at 2026-11-28 17:46:00.717764+06:00)
+2026-11-28 17:46:00,772 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 17:46:30 +06)" executed successfully
+2026-11-28 18:03:23,877 INFO apscheduler.scheduler: Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-11-28 18:03:23,877 INFO apscheduler.scheduler: Added job "VoiceNotifier.check_reminders" to job store "default"
+2026-11-28 18:03:23,877 INFO apscheduler.scheduler: Scheduler started
+2026-11-28 18:03:27,854 WARNING ai_planner: AI schedule unavailable; using offline ordering: OPENAI_API_KEY is not set.
+2026-11-28 18:03:53,885 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:04:23 +06)" (scheduled at 2026-11-28 18:03:53.877988+06:00)
+2026-11-28 18:03:53,917 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:04:23 +06)" executed successfully
+2026-11-28 18:04:23,895 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:04:53 +06)" (scheduled at 2026-11-28 18:04:23.877988+06:00)
+2026-11-28 18:04:23,912 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:04:53 +06)" executed successfully
+2026-11-28 18:04:53,879 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:05:23 +06)" (scheduled at 2026-11-28 18:04:53.877988+06:00)
+2026-11-28 18:04:53,909 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:05:23 +06)" executed successfully
+2026-11-28 18:05:23,884 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:05:53 +06)" (scheduled at 2026-11-28 18:05:23.877988+06:00)
+2026-11-28 18:05:23,912 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:05:53 +06)" executed successfully
+2026-11-28 18:05:53,885 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:06:23 +06)" (scheduled at 2026-11-28 18:05:53.877988+06:00)
+2026-11-28 18:05:53,911 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:06:23 +06)" executed successfully
+2026-11-28 18:06:23,878 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:06:53 +06)" (scheduled at 2026-11-28 18:06:23.877988+06:00)
+2026-11-28 18:06:23,904 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:06:53 +06)" executed successfully
+2026-11-28 18:06:53,880 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:07:23 +06)" (scheduled at 2026-11-28 18:06:53.877988+06:00)
+2026-11-28 18:06:53,909 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:07:23 +06)" executed successfully
+2026-11-28 18:07:23,894 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:07:53 +06)" (scheduled at 2026-11-28 18:07:23.877988+06:00)
+2026-11-28 18:07:23,920 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:07:53 +06)" executed successfully
+2026-11-28 18:07:53,884 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:08:23 +06)" (scheduled at 2026-11-28 18:07:53.877988+06:00)
+2026-11-28 18:07:53,913 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:08:23 +06)" executed successfully
+2026-11-28 18:08:23,884 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:08:53 +06)" (scheduled at 2026-11-28 18:08:23.877988+06:00)
+2026-11-28 18:08:23,914 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:08:53 +06)" executed successfully
+2026-11-28 18:08:44,749 WARNING ai_planner: AI schedule unavailable; using offline ordering: OPENAI_API_KEY is not set.
+2026-11-28 18:08:53,893 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:09:23 +06)" (scheduled at 2026-11-28 18:08:53.877988+06:00)
+2026-11-28 18:08:53,923 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:09:23 +06)" executed successfully
+2026-11-28 18:09:23,880 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:09:53 +06)" (scheduled at 2026-11-28 18:09:23.877988+06:00)
+2026-11-28 18:09:23,906 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:09:53 +06)" executed successfully
+2026-11-28 18:09:53,889 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:10:23 +06)" (scheduled at 2026-11-28 18:09:53.877988+06:00)
+2026-11-28 18:09:53,904 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:10:23 +06)" executed successfully
+2026-11-28 18:10:23,889 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:10:53 +06)" (scheduled at 2026-11-28 18:10:23.877988+06:00)
+2026-11-28 18:10:23,918 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:10:53 +06)" executed successfully
+2026-11-28 18:10:53,882 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:11:23 +06)" (scheduled at 2026-11-28 18:10:53.877988+06:00)
+2026-11-28 18:10:53,942 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:11:23 +06)" executed successfully
+2026-11-28 18:11:23,889 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:11:53 +06)" (scheduled at 2026-11-28 18:11:23.877988+06:00)
+2026-11-28 18:11:23,912 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:11:53 +06)" executed successfully
+2026-11-28 18:11:53,878 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:12:23 +06)" (scheduled at 2026-11-28 18:11:53.877988+06:00)
+2026-11-28 18:11:53,913 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:12:23 +06)" executed successfully
+2026-11-28 18:12:23,886 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:12:53 +06)" (scheduled at 2026-11-28 18:12:23.877988+06:00)
+2026-11-28 18:12:23,921 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:12:53 +06)" executed successfully
+2026-11-28 18:12:53,879 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:13:23 +06)" (scheduled at 2026-11-28 18:12:53.877988+06:00)
+2026-11-28 18:12:53,923 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:13:23 +06)" executed successfully
+2026-11-28 18:13:23,887 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:13:53 +06)" (scheduled at 2026-11-28 18:13:23.877988+06:00)
+2026-11-28 18:13:23,919 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:13:53 +06)" executed successfully
+2026-11-28 18:13:53,880 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:14:23 +06)" (scheduled at 2026-11-28 18:13:53.877988+06:00)
+2026-11-28 18:13:53,937 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:14:23 +06)" executed successfully
+2026-11-28 18:14:23,893 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:14:53 +06)" (scheduled at 2026-11-28 18:14:23.877988+06:00)
+2026-11-28 18:14:23,945 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:14:53 +06)" executed successfully
+2026-11-28 18:14:53,884 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:15:23 +06)" (scheduled at 2026-11-28 18:14:53.877988+06:00)
+2026-11-28 18:14:53,918 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:15:23 +06)" executed successfully
+2026-11-28 18:15:23,881 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:15:53 +06)" (scheduled at 2026-11-28 18:15:23.877988+06:00)
+2026-11-28 18:15:23,896 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:15:53 +06)" executed successfully
+2026-11-28 18:15:53,887 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:16:23 +06)" (scheduled at 2026-11-28 18:15:53.877988+06:00)
+2026-11-28 18:15:53,901 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:16:23 +06)" executed successfully
+2026-11-28 18:16:23,890 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:16:53 +06)" (scheduled at 2026-11-28 18:16:23.877988+06:00)
+2026-11-28 18:16:23,900 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:16:53 +06)" executed successfully
+2026-11-28 18:16:53,884 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:17:23 +06)" (scheduled at 2026-11-28 18:16:53.877988+06:00)
+2026-11-28 18:16:53,928 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:17:23 +06)" executed successfully
+2026-11-28 18:17:23,885 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:17:53 +06)" (scheduled at 2026-11-28 18:17:23.877988+06:00)
+2026-11-28 18:17:23,928 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:17:53 +06)" executed successfully
+2026-11-28 18:17:53,883 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:18:23 +06)" (scheduled at 2026-11-28 18:17:53.877988+06:00)
+2026-11-28 18:17:53,952 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:18:23 +06)" executed successfully
+2026-11-28 18:18:23,897 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:18:53 +06)" (scheduled at 2026-11-28 18:18:23.877988+06:00)
+2026-11-28 18:18:23,946 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:18:53 +06)" executed successfully
+2026-11-28 18:18:53,878 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:19:23 +06)" (scheduled at 2026-11-28 18:18:53.877988+06:00)
+2026-11-28 18:18:53,947 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:19:23 +06)" executed successfully
+2026-11-28 18:19:23,892 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:19:53 +06)" (scheduled at 2026-11-28 18:19:23.877988+06:00)
+2026-11-28 18:19:23,945 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:19:53 +06)" executed successfully
+2026-11-28 18:19:53,894 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:20:23 +06)" (scheduled at 2026-11-28 18:19:53.877988+06:00)
+2026-11-28 18:19:53,967 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:20:23 +06)" executed successfully
+2026-11-28 18:20:23,892 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:20:53 +06)" (scheduled at 2026-11-28 18:20:23.877988+06:00)
+2026-11-28 18:20:23,905 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:20:53 +06)" executed successfully
+2026-11-28 18:20:53,894 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:21:23 +06)" (scheduled at 2026-11-28 18:20:53.877988+06:00)
+2026-11-28 18:20:53,937 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:21:23 +06)" executed successfully
+2026-11-28 18:21:23,882 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:21:53 +06)" (scheduled at 2026-11-28 18:21:23.877988+06:00)
+2026-11-28 18:21:23,929 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:21:53 +06)" executed successfully
+2026-11-28 18:21:53,881 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:22:23 +06)" (scheduled at 2026-11-28 18:21:53.877988+06:00)
+2026-11-28 18:21:53,913 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:22:23 +06)" executed successfully
+2026-11-28 18:22:23,891 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:22:53 +06)" (scheduled at 2026-11-28 18:22:23.877988+06:00)
+2026-11-28 18:22:23,930 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:22:53 +06)" executed successfully
+2026-11-28 18:22:53,886 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:23:23 +06)" (scheduled at 2026-11-28 18:22:53.877988+06:00)
+2026-11-28 18:22:53,936 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:23:23 +06)" executed successfully
+2026-11-28 18:23:23,892 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:23:53 +06)" (scheduled at 2026-11-28 18:23:23.877988+06:00)
+2026-11-28 18:23:23,942 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:23:53 +06)" executed successfully
+2026-11-28 18:23:53,886 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:24:23 +06)" (scheduled at 2026-11-28 18:23:53.877988+06:00)
+2026-11-28 18:23:53,949 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:24:23 +06)" executed successfully
+2026-11-28 18:24:23,880 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:24:53 +06)" (scheduled at 2026-11-28 18:24:23.877988+06:00)
+2026-11-28 18:24:23,915 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:24:53 +06)" executed successfully
+2026-11-28 18:24:53,885 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:25:23 +06)" (scheduled at 2026-11-28 18:24:53.877988+06:00)
+2026-11-28 18:24:53,939 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:25:23 +06)" executed successfully
+2026-11-28 18:25:23,894 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:25:53 +06)" (scheduled at 2026-11-28 18:25:23.877988+06:00)
+2026-11-28 18:25:23,910 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:25:53 +06)" executed successfully
+2026-11-28 18:25:53,889 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:26:23 +06)" (scheduled at 2026-11-28 18:25:53.877988+06:00)
+2026-11-28 18:25:53,905 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:26:23 +06)" executed successfully
+2026-11-28 18:26:23,879 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:26:53 +06)" (scheduled at 2026-11-28 18:26:23.877988+06:00)
+2026-11-28 18:26:23,924 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:26:53 +06)" executed successfully
+2026-11-28 18:26:53,890 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:27:23 +06)" (scheduled at 2026-11-28 18:26:53.877988+06:00)
+2026-11-28 18:26:53,910 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:27:23 +06)" executed successfully
+2026-11-28 18:27:23,882 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:27:53 +06)" (scheduled at 2026-11-28 18:27:23.877988+06:00)
+2026-11-28 18:27:23,897 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:27:53 +06)" executed successfully
+2026-11-28 18:27:53,891 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:28:23 +06)" (scheduled at 2026-11-28 18:27:53.877988+06:00)
+2026-11-28 18:27:53,930 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:28:23 +06)" executed successfully
+2026-11-28 18:28:23,888 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:28:53 +06)" (scheduled at 2026-11-28 18:28:23.877988+06:00)
+2026-11-28 18:28:23,922 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:28:53 +06)" executed successfully
+2026-11-28 18:28:53,887 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:29:23 +06)" (scheduled at 2026-11-28 18:28:53.877988+06:00)
+2026-11-28 18:28:53,921 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:29:23 +06)" executed successfully
+2026-11-28 18:29:23,884 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:29:53 +06)" (scheduled at 2026-11-28 18:29:23.877988+06:00)
+2026-11-28 18:29:23,901 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:29:53 +06)" executed successfully
+2026-11-28 18:29:53,883 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:30:23 +06)" (scheduled at 2026-11-28 18:29:53.877988+06:00)
+2026-11-28 18:29:53,911 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:30:23 +06)" executed successfully
+2026-11-28 18:30:23,887 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:30:53 +06)" (scheduled at 2026-11-28 18:30:23.877988+06:00)
+2026-11-28 18:30:23,903 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:30:53 +06)" executed successfully
+2026-11-28 18:30:53,881 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:31:23 +06)" (scheduled at 2026-11-28 18:30:53.877988+06:00)
+2026-11-28 18:30:53,897 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:31:23 +06)" executed successfully
+2026-11-28 18:31:23,887 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:31:53 +06)" (scheduled at 2026-11-28 18:31:23.877988+06:00)
+2026-11-28 18:31:23,906 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:31:53 +06)" executed successfully
+2026-11-28 18:31:53,882 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:32:23 +06)" (scheduled at 2026-11-28 18:31:53.877988+06:00)
+2026-11-28 18:31:53,899 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:32:23 +06)" executed successfully
+2026-11-28 18:32:23,886 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:32:53 +06)" (scheduled at 2026-11-28 18:32:23.877988+06:00)
+2026-11-28 18:32:23,936 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:32:53 +06)" executed successfully
+2026-11-28 18:32:53,882 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:33:23 +06)" (scheduled at 2026-11-28 18:32:53.877988+06:00)
+2026-11-28 18:32:53,907 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:33:23 +06)" executed successfully
