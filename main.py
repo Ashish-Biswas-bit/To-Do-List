@@ -416,16 +416,26 @@ class StudyPlannerApp:
 
     def _build_calendar_page(self) -> None:
         page = self._new_page("Add/Edit Schedule")
-        page.grid_columnconfigure(0, weight=4)
-        page.grid_columnconfigure(1, weight=5)
-        page.grid_rowconfigure(1, weight=1)
-        create_page_header(
+        page.grid_columnconfigure(0, weight=1)
+        page.grid_rowconfigure(0, weight=1)
+        self._schedule_mousewheel_bound: set[str] = set()
+        self.schedule_page_scroll = ctk.CTkScrollableFrame(
             page,
+            fg_color="transparent",
+            scrollbar_button_color=("#94a3b8", "#64748b"),
+            scrollbar_button_hover_color=("#64748b", "#94a3b8"),
+        )
+        self.schedule_page_scroll.grid(row=0, column=0, sticky="nsew")
+        self.schedule_page_scroll.grid_columnconfigure(0, weight=4)
+        self.schedule_page_scroll.grid_columnconfigure(1, weight=5)
+        self.schedule_page_scroll.grid_rowconfigure(1, weight=1)
+        create_page_header(
+            self.schedule_page_scroll,
             "Universal task & schedule manager",
             "Plan classes, study sessions, projects, deadlines, and personal tasks.",
         ).grid(row=0, column=0, columnspan=2, sticky="ew", pady=(1, 15))
 
-        calendar_card = create_card(page)
+        calendar_card = create_card(self.schedule_page_scroll)
         calendar_card.grid(row=1, column=0, sticky="nsew", padx=(0, 8))
         ctk.CTkLabel(
             calendar_card, text="Academic calendar", font=ctk.CTkFont(size=15, weight="bold")
@@ -450,17 +460,17 @@ class StudyPlannerApp:
         self.calendar.bind("<<CalendarSelected>>", self._calendar_selected)
         self.calendar.bind("<<CalendarMonthChanged>>", lambda _event: self._refresh_calendar())
         self.day_events_card = create_card(calendar_card)
-        self.day_events_card.pack(fill="both", expand=True, padx=11, pady=(0, 12))
+        self.day_events_card.pack(fill="both", expand=True, padx=11, pady=(0, 30))
         self.day_events_header = ctk.CTkLabel(
             self.day_events_card, text="", font=ctk.CTkFont(size=14, weight="bold")
         )
         self.day_events_header.pack(anchor="w", padx=13, pady=(11, 3))
-        self.day_events_list = ctk.CTkScrollableFrame(
-            self.day_events_card, fg_color="transparent", height=150
+        self.day_events_list = ctk.CTkFrame(
+            self.day_events_card, fg_color="transparent"
         )
         self.day_events_list.pack(fill="both", expand=True, padx=5, pady=(0, 7))
 
-        routine_column = ctk.CTkFrame(page, fg_color="transparent")
+        routine_column = ctk.CTkFrame(self.schedule_page_scroll, fg_color="transparent")
         routine_column.grid(row=1, column=1, sticky="nsew", padx=(8, 0))
         routine_column.grid_columnconfigure(0, weight=1)
         routine_column.grid_rowconfigure(2, weight=1)
@@ -471,16 +481,40 @@ class StudyPlannerApp:
         notes_card.grid(row=1, column=0, sticky="ew", pady=(0, 8))
         self._build_note_form(notes_card)
         self.notes_list_card = create_card(routine_column)
-        self.notes_list_card.grid(row=2, column=0, sticky="nsew")
+        self.notes_list_card.grid(row=2, column=0, sticky="nsew", pady=(0, 30))
         ctk.CTkLabel(
             self.notes_list_card,
             text="Notes & sub-tasks",
             font=ctk.CTkFont(size=14, weight="bold"),
         ).pack(anchor="w", padx=13, pady=(10, 2))
-        self.notes_list = ctk.CTkScrollableFrame(
-            self.notes_list_card, fg_color="transparent", height=125
+        self.notes_list = ctk.CTkFrame(
+            self.notes_list_card, fg_color="transparent"
         )
         self.notes_list.pack(fill="both", expand=True, padx=5, pady=(0, 6))
+        self._bind_schedule_mousewheel(self.schedule_page_scroll)
+
+    def _bind_schedule_mousewheel(self, widget: Any) -> None:
+        widget_path = str(widget)
+        if widget_path not in self._schedule_mousewheel_bound:
+            widget.bind("<MouseWheel>", self._scroll_schedule_page, add="+")
+            widget.bind(
+                "<Destroy>",
+                lambda event: self._schedule_mousewheel_bound.discard(
+                    str(event.widget)
+                ),
+                add="+",
+            )
+            self._schedule_mousewheel_bound.add(widget_path)
+        for child in widget.winfo_children():
+            self._bind_schedule_mousewheel(child)
+
+    def _scroll_schedule_page(self, event: Any) -> str | None:
+        if self.active_page != "Add/Edit Schedule":
+            return None
+        self.schedule_page_scroll._parent_canvas.yview_scroll(
+            int(-1 * (event.delta / 120)), "units"
+        )
+        return "break"
 
     def _build_class_form(self, parent: ctk.CTkFrame) -> None:
         ctk.CTkLabel(
@@ -2073,6 +2107,7 @@ class StudyPlannerApp:
                     details, text=summary, anchor="w",
                     text_color=("gray45", "gray65"), font=ctk.CTkFont(size=10),
                 ).pack(anchor="w")
+        self._bind_schedule_mousewheel(self.schedule_page_scroll)
 
     def _refresh_classes(self) -> None:
         if not hasattr(self, "class_list"):
@@ -2468,6 +2503,7 @@ class StudyPlannerApp:
                 ctk.CTkLabel(
                     row, text="Added", text_color=("#378259", "#78c49a")
                 ).pack(side="right", padx=8)
+        self._bind_schedule_mousewheel(self.schedule_page_scroll)
 
     def generate_schedule(self, automatic: bool = False) -> None:
         try:

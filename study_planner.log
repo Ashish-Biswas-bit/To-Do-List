@@ -654,3 +654,372 @@
 2026-11-28 18:32:23,936 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:32:53 +06)" executed successfully
 2026-11-28 18:32:53,882 INFO apscheduler.executors.default: Running job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:33:23 +06)" (scheduled at 2026-11-28 18:32:53.877988+06:00)
 2026-11-28 18:32:53,907 INFO apscheduler.executors.default: Job "VoiceNotifier.check_reminders (trigger: interval[0:00:30], next run at: 2026-11-28 18:33:23 +06)" executed successfully
+2026-11-28 18:52:03,582 INFO apscheduler.scheduler: Scheduler started
+2026-11-28 18:52:03,606 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:03,618 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:03,622 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:03,630 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:03,641 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:03,644 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:03,653 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:03,659 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:03,664 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:03,673 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:03,681 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:03,690 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:03,699 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:08,582 INFO apscheduler.scheduler: Removed job planner-alarm:class:4:2026-12-01T10-20+06-00
+2026-11-28 18:52:08,582 INFO apscheduler.scheduler: Removed job planner-alarm:class:5:2026-12-01T11-20+06-00
+2026-11-28 18:52:08,585 INFO apscheduler.scheduler: Removed job planner-alarm:class:6:2026-12-01T12-10+06-00
+2026-11-28 18:52:08,585 INFO apscheduler.scheduler: Removed job planner-alarm:class:7:2026-12-01T13-40+06-00
+2026-11-28 18:52:08,585 INFO apscheduler.scheduler: Removed job planner-alarm:class:8:2026-12-02T09-30+06-00
+2026-11-28 18:52:08,587 INFO apscheduler.scheduler: Removed job planner-alarm:class:9:2026-12-02T11-20+06-00
+2026-11-28 18:52:08,587 INFO apscheduler.scheduler: Removed job planner-alarm:class:10:2026-12-02T12-10+06-00
+2026-11-28 18:52:08,587 INFO apscheduler.scheduler: Removed job planner-alarm:class:11:2026-12-02T13-40+06-00
+2026-11-28 18:52:08,587 INFO apscheduler.scheduler: Removed job planner-alarm:class:1:2026-12-03T09-45+06-00
+2026-11-28 18:52:08,591 INFO apscheduler.scheduler: Removed job planner-alarm:class:12:2026-12-03T12-10+06-00
+2026-11-28 18:52:08,591 INFO apscheduler.scheduler: Removed job planner-alarm:class:13:2026-12-03T13-40+06-00
+2026-11-28 18:52:08,591 INFO apscheduler.scheduler: Removed job planner-alarm:class:2:2026-12-05T09-30+06-00
+2026-11-28 18:52:08,593 INFO apscheduler.scheduler: Removed job planner-alarm:class:3:2026-12-05T10-20+06-00
+2026-11-28 18:52:08,634 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:08,642 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:08,656 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:08,666 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:08,678 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:08,689 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:08,702 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:08,712 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:08,724 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:08,739 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:08,761 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:08,780 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:08,799 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:10,869 WARNING ai_planner: AI schedule unavailable; using offline ordering: OPENAI_API_KEY is not set.
+2026-11-28 18:52:15,678 INFO apscheduler.scheduler: Removed job planner-alarm:class:4:2026-12-01T10-20+06-00
+2026-11-28 18:52:15,678 INFO apscheduler.scheduler: Removed job planner-alarm:class:5:2026-12-01T11-20+06-00
+2026-11-28 18:52:15,678 INFO apscheduler.scheduler: Removed job planner-alarm:class:6:2026-12-01T12-10+06-00
+2026-11-28 18:52:15,678 INFO apscheduler.scheduler: Removed job planner-alarm:class:7:2026-12-01T13-40+06-00
+2026-11-28 18:52:15,690 INFO apscheduler.scheduler: Removed job planner-alarm:class:8:2026-12-02T09-30+06-00
+2026-11-28 18:52:15,690 INFO apscheduler.scheduler: Removed job planner-alarm:class:9:2026-12-02T11-20+06-00
+2026-11-28 18:52:15,690 INFO apscheduler.scheduler: Removed job planner-alarm:class:10:2026-12-02T12-10+06-00
+2026-11-28 18:52:15,690 INFO apscheduler.scheduler: Removed job planner-alarm:class:11:2026-12-02T13-40+06-00
+2026-11-28 18:52:15,690 INFO apscheduler.scheduler: Removed job planner-alarm:class:1:2026-12-03T09-45+06-00
+2026-11-28 18:52:15,690 INFO apscheduler.scheduler: Removed job planner-alarm:class:12:2026-12-03T12-10+06-00
+2026-11-28 18:52:15,690 INFO apscheduler.scheduler: Removed job planner-alarm:class:13:2026-12-03T13-40+06-00
+2026-11-28 18:52:15,690 INFO apscheduler.scheduler: Removed job planner-alarm:class:2:2026-12-05T09-30+06-00
+2026-11-28 18:52:15,690 INFO apscheduler.scheduler: Removed job planner-alarm:class:3:2026-12-05T10-20+06-00
+2026-11-28 18:52:15,710 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:15,716 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:15,721 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:15,725 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:15,732 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:15,737 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:15,743 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:15,746 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:15,754 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:15,758 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:15,758 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:15,770 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:15,773 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:42,179 INFO apscheduler.scheduler: Removed job planner-alarm:class:4:2026-12-01T10-20+06-00
+2026-11-28 18:52:42,179 INFO apscheduler.scheduler: Removed job planner-alarm:class:5:2026-12-01T11-20+06-00
+2026-11-28 18:52:42,179 INFO apscheduler.scheduler: Removed job planner-alarm:class:6:2026-12-01T12-10+06-00
+2026-11-28 18:52:42,179 INFO apscheduler.scheduler: Removed job planner-alarm:class:7:2026-12-01T13-40+06-00
+2026-11-28 18:52:42,179 INFO apscheduler.scheduler: Removed job planner-alarm:class:8:2026-12-02T09-30+06-00
+2026-11-28 18:52:42,179 INFO apscheduler.scheduler: Removed job planner-alarm:class:9:2026-12-02T11-20+06-00
+2026-11-28 18:52:42,179 INFO apscheduler.scheduler: Removed job planner-alarm:class:10:2026-12-02T12-10+06-00
+2026-11-28 18:52:42,179 INFO apscheduler.scheduler: Removed job planner-alarm:class:11:2026-12-02T13-40+06-00
+2026-11-28 18:52:42,179 INFO apscheduler.scheduler: Removed job planner-alarm:class:1:2026-12-03T09-45+06-00
+2026-11-28 18:52:42,179 INFO apscheduler.scheduler: Removed job planner-alarm:class:12:2026-12-03T12-10+06-00
+2026-11-28 18:52:42,179 INFO apscheduler.scheduler: Removed job planner-alarm:class:13:2026-12-03T13-40+06-00
+2026-11-28 18:52:42,179 INFO apscheduler.scheduler: Removed job planner-alarm:class:2:2026-12-05T09-30+06-00
+2026-11-28 18:52:42,179 INFO apscheduler.scheduler: Removed job planner-alarm:class:3:2026-12-05T10-20+06-00
+2026-11-28 18:52:42,200 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:42,205 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:42,210 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:42,212 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:42,219 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:42,226 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:42,231 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:42,233 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:42,240 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:42,245 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:42,250 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:42,254 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:42,260 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:42,289 WARNING ai_planner: AI schedule unavailable; using offline ordering: OPENAI_API_KEY is not set.
+2026-11-28 18:52:48,652 INFO apscheduler.scheduler: Removed job planner-alarm:class:4:2026-12-01T10-20+06-00
+2026-11-28 18:52:48,652 INFO apscheduler.scheduler: Removed job planner-alarm:class:5:2026-12-01T11-20+06-00
+2026-11-28 18:52:48,654 INFO apscheduler.scheduler: Removed job planner-alarm:class:6:2026-12-01T12-10+06-00
+2026-11-28 18:52:48,654 INFO apscheduler.scheduler: Removed job planner-alarm:class:7:2026-12-01T13-40+06-00
+2026-11-28 18:52:48,654 INFO apscheduler.scheduler: Removed job planner-alarm:class:8:2026-12-02T09-30+06-00
+2026-11-28 18:52:48,654 INFO apscheduler.scheduler: Removed job planner-alarm:class:9:2026-12-02T11-20+06-00
+2026-11-28 18:52:48,655 INFO apscheduler.scheduler: Removed job planner-alarm:class:10:2026-12-02T12-10+06-00
+2026-11-28 18:52:48,655 INFO apscheduler.scheduler: Removed job planner-alarm:class:11:2026-12-02T13-40+06-00
+2026-11-28 18:52:48,655 INFO apscheduler.scheduler: Removed job planner-alarm:class:1:2026-12-03T09-45+06-00
+2026-11-28 18:52:48,655 INFO apscheduler.scheduler: Removed job planner-alarm:class:12:2026-12-03T12-10+06-00
+2026-11-28 18:52:48,657 INFO apscheduler.scheduler: Removed job planner-alarm:class:13:2026-12-03T13-40+06-00
+2026-11-28 18:52:48,657 INFO apscheduler.scheduler: Removed job planner-alarm:class:2:2026-12-05T09-30+06-00
+2026-11-28 18:52:48,657 INFO apscheduler.scheduler: Removed job planner-alarm:class:3:2026-12-05T10-20+06-00
+2026-11-28 18:52:48,675 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:48,678 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:48,684 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:48,690 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:48,694 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:48,694 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:48,706 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:48,711 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:48,712 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:48,719 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:48,722 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:48,729 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:52:48,734 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:54:06,164 INFO apscheduler.scheduler: Removed job planner-alarm:class:4:2026-12-01T10-20+06-00
+2026-11-28 18:54:06,164 INFO apscheduler.scheduler: Removed job planner-alarm:class:5:2026-12-01T11-20+06-00
+2026-11-28 18:54:06,164 INFO apscheduler.scheduler: Removed job planner-alarm:class:6:2026-12-01T12-10+06-00
+2026-11-28 18:54:06,164 INFO apscheduler.scheduler: Removed job planner-alarm:class:7:2026-12-01T13-40+06-00
+2026-11-28 18:54:06,164 INFO apscheduler.scheduler: Removed job planner-alarm:class:8:2026-12-02T09-30+06-00
+2026-11-28 18:54:06,164 INFO apscheduler.scheduler: Removed job planner-alarm:class:9:2026-12-02T11-20+06-00
+2026-11-28 18:54:06,164 INFO apscheduler.scheduler: Removed job planner-alarm:class:10:2026-12-02T12-10+06-00
+2026-11-28 18:54:06,164 INFO apscheduler.scheduler: Removed job planner-alarm:class:11:2026-12-02T13-40+06-00
+2026-11-28 18:54:06,164 INFO apscheduler.scheduler: Removed job planner-alarm:class:1:2026-12-03T09-45+06-00
+2026-11-28 18:54:06,164 INFO apscheduler.scheduler: Removed job planner-alarm:class:12:2026-12-03T12-10+06-00
+2026-11-28 18:54:06,164 INFO apscheduler.scheduler: Removed job planner-alarm:class:13:2026-12-03T13-40+06-00
+2026-11-28 18:54:06,164 INFO apscheduler.scheduler: Removed job planner-alarm:class:2:2026-12-05T09-30+06-00
+2026-11-28 18:54:06,164 INFO apscheduler.scheduler: Removed job planner-alarm:class:3:2026-12-05T10-20+06-00
+2026-11-28 18:54:06,191 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:54:06,197 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:54:06,206 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:54:06,212 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:54:06,218 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:54:06,226 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:54:06,232 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:54:06,242 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:54:06,247 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:54:06,255 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:54:06,265 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:54:06,273 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:54:06,283 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:54:06,290 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:54:06,323 WARNING ai_planner: AI schedule unavailable; using offline ordering: OPENAI_API_KEY is not set.
+2026-11-28 18:54:10,888 INFO apscheduler.scheduler: Removed job planner-alarm:class:15:2026-11-28T18-55+06-00
+2026-11-28 18:54:10,888 INFO apscheduler.scheduler: Removed job planner-alarm:class:4:2026-12-01T10-20+06-00
+2026-11-28 18:54:10,888 INFO apscheduler.scheduler: Removed job planner-alarm:class:5:2026-12-01T11-20+06-00
+2026-11-28 18:54:10,902 INFO apscheduler.scheduler: Removed job planner-alarm:class:6:2026-12-01T12-10+06-00
+2026-11-28 18:54:10,902 INFO apscheduler.scheduler: Removed job planner-alarm:class:7:2026-12-01T13-40+06-00
+2026-11-28 18:54:10,902 INFO apscheduler.scheduler: Removed job planner-alarm:class:8:2026-12-02T09-30+06-00
+2026-11-28 18:54:10,904 INFO apscheduler.scheduler: Removed job planner-alarm:class:9:2026-12-02T11-20+06-00
+2026-11-28 18:54:10,904 INFO apscheduler.scheduler: Removed job planner-alarm:class:10:2026-12-02T12-10+06-00
+2026-11-28 18:54:10,904 INFO apscheduler.scheduler: Removed job planner-alarm:class:11:2026-12-02T13-40+06-00
+2026-11-28 18:54:10,904 INFO apscheduler.scheduler: Removed job planner-alarm:class:1:2026-12-03T09-45+06-00
+2026-11-28 18:54:10,904 INFO apscheduler.scheduler: Removed job planner-alarm:class:12:2026-12-03T12-10+06-00
+2026-11-28 18:54:10,904 INFO apscheduler.scheduler: Removed job planner-alarm:class:13:2026-12-03T13-40+06-00
+2026-11-28 18:54:10,904 INFO apscheduler.scheduler: Removed job planner-alarm:class:2:2026-12-05T09-30+06-00
+2026-11-28 18:54:10,904 INFO apscheduler.scheduler: Removed job planner-alarm:class:3:2026-12-05T10-20+06-00
+2026-11-28 18:54:10,927 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:54:10,934 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:54:10,939 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:54:10,947 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:54:10,952 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:54:10,958 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:54:10,961 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:54:10,968 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:54:10,974 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:54:10,982 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:54:10,988 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:54:10,993 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:54:10,997 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:54:11,006 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:55:00,007 INFO apscheduler.executors.default: Running job "VoiceNotifier._fire_alert (trigger: date[2026-11-28 18:55:00 +06], next run at: 2026-11-28 18:55:00 +06)" (scheduled at 2026-11-28 18:55:00+06:00)
+2026-11-28 18:55:00,007 INFO apscheduler.scheduler: Removed job planner-alarm:class:15:2026-11-28T18-55+06-00
+2026-11-28 18:55:00,050 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 18:55:07,724 INFO apscheduler.executors.default: Job "VoiceNotifier._fire_alert (trigger: date[2026-11-28 18:55:00 +06], next run at: 2026-11-28 18:55:00 +06)" executed successfully
+2026-11-28 19:11:15,554 INFO apscheduler.scheduler: Scheduler started
+2026-11-28 19:11:15,584 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:11:15,592 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:11:15,597 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:11:15,602 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:11:15,609 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:11:15,614 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:11:15,622 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:11:15,633 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:11:15,639 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:11:15,644 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:11:15,649 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:11:15,655 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:11:15,659 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:11:15,663 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:11:19,739 INFO apscheduler.scheduler: Removed job planner-alarm:class:4:2026-12-01T10-20+06-00
+2026-11-28 19:11:19,739 INFO apscheduler.scheduler: Removed job planner-alarm:class:5:2026-12-01T11-20+06-00
+2026-11-28 19:11:19,739 INFO apscheduler.scheduler: Removed job planner-alarm:class:6:2026-12-01T12-10+06-00
+2026-11-28 19:11:19,739 INFO apscheduler.scheduler: Removed job planner-alarm:class:7:2026-12-01T13-40+06-00
+2026-11-28 19:11:19,739 INFO apscheduler.scheduler: Removed job planner-alarm:class:8:2026-12-02T09-30+06-00
+2026-11-28 19:11:19,745 INFO apscheduler.scheduler: Removed job planner-alarm:class:9:2026-12-02T11-20+06-00
+2026-11-28 19:11:19,745 INFO apscheduler.scheduler: Removed job planner-alarm:class:10:2026-12-02T12-10+06-00
+2026-11-28 19:11:19,745 INFO apscheduler.scheduler: Removed job planner-alarm:class:11:2026-12-02T13-40+06-00
+2026-11-28 19:11:19,745 INFO apscheduler.scheduler: Removed job planner-alarm:class:1:2026-12-03T09-45+06-00
+2026-11-28 19:11:19,745 INFO apscheduler.scheduler: Removed job planner-alarm:class:12:2026-12-03T12-10+06-00
+2026-11-28 19:11:19,745 INFO apscheduler.scheduler: Removed job planner-alarm:class:13:2026-12-03T13-40+06-00
+2026-11-28 19:11:19,745 INFO apscheduler.scheduler: Removed job planner-alarm:class:2:2026-12-05T09-30+06-00
+2026-11-28 19:11:19,745 INFO apscheduler.scheduler: Removed job planner-alarm:class:3:2026-12-05T10-20+06-00
+2026-11-28 19:11:19,745 INFO apscheduler.scheduler: Removed job planner-alarm:class:15:2026-12-05T18-55+06-00
+2026-11-28 19:11:19,763 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:11:19,767 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:11:19,774 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:11:19,781 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:11:19,786 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:11:19,793 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:11:19,794 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:11:19,801 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:11:19,807 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:11:19,812 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:11:19,815 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:11:19,815 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:11:19,827 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:11:19,830 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:11:21,878 WARNING ai_planner: AI schedule unavailable; using offline ordering: OPENAI_API_KEY is not set.
+2026-11-28 19:11:27,571 INFO apscheduler.scheduler: Removed job planner-alarm:class:4:2026-12-01T10-20+06-00
+2026-11-28 19:11:27,571 INFO apscheduler.scheduler: Removed job planner-alarm:class:5:2026-12-01T11-20+06-00
+2026-11-28 19:11:27,571 INFO apscheduler.scheduler: Removed job planner-alarm:class:6:2026-12-01T12-10+06-00
+2026-11-28 19:11:27,571 INFO apscheduler.scheduler: Removed job planner-alarm:class:7:2026-12-01T13-40+06-00
+2026-11-28 19:11:27,571 INFO apscheduler.scheduler: Removed job planner-alarm:class:8:2026-12-02T09-30+06-00
+2026-11-28 19:11:27,571 INFO apscheduler.scheduler: Removed job planner-alarm:class:9:2026-12-02T11-20+06-00
+2026-11-28 19:11:27,571 INFO apscheduler.scheduler: Removed job planner-alarm:class:10:2026-12-02T12-10+06-00
+2026-11-28 19:11:27,571 INFO apscheduler.scheduler: Removed job planner-alarm:class:11:2026-12-02T13-40+06-00
+2026-11-28 19:11:27,571 INFO apscheduler.scheduler: Removed job planner-alarm:class:1:2026-12-03T09-45+06-00
+2026-11-28 19:11:27,571 INFO apscheduler.scheduler: Removed job planner-alarm:class:12:2026-12-03T12-10+06-00
+2026-11-28 19:11:27,571 INFO apscheduler.scheduler: Removed job planner-alarm:class:13:2026-12-03T13-40+06-00
+2026-11-28 19:11:27,571 INFO apscheduler.scheduler: Removed job planner-alarm:class:2:2026-12-05T09-30+06-00
+2026-11-28 19:11:27,571 INFO apscheduler.scheduler: Removed job planner-alarm:class:3:2026-12-05T10-20+06-00
+2026-11-28 19:11:27,571 INFO apscheduler.scheduler: Removed job planner-alarm:class:15:2026-12-05T18-55+06-00
+2026-11-28 19:11:27,598 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:11:27,600 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:11:27,606 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:11:27,612 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:11:27,618 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:11:27,623 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:11:27,629 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:11:27,636 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:11:27,661 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:11:27,685 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:11:27,698 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:11:27,703 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:11:27,722 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:11:27,734 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:12:29,273 INFO apscheduler.scheduler: Removed job planner-alarm:class:4:2026-12-01T10-20+06-00
+2026-11-28 19:12:29,273 INFO apscheduler.scheduler: Removed job planner-alarm:class:5:2026-12-01T11-20+06-00
+2026-11-28 19:12:29,273 INFO apscheduler.scheduler: Removed job planner-alarm:class:6:2026-12-01T12-10+06-00
+2026-11-28 19:12:29,273 INFO apscheduler.scheduler: Removed job planner-alarm:class:7:2026-12-01T13-40+06-00
+2026-11-28 19:12:29,273 INFO apscheduler.scheduler: Removed job planner-alarm:class:8:2026-12-02T09-30+06-00
+2026-11-28 19:12:29,273 INFO apscheduler.scheduler: Removed job planner-alarm:class:9:2026-12-02T11-20+06-00
+2026-11-28 19:12:29,273 INFO apscheduler.scheduler: Removed job planner-alarm:class:10:2026-12-02T12-10+06-00
+2026-11-28 19:12:29,277 INFO apscheduler.scheduler: Removed job planner-alarm:class:11:2026-12-02T13-40+06-00
+2026-11-28 19:12:29,277 INFO apscheduler.scheduler: Removed job planner-alarm:class:1:2026-12-03T09-45+06-00
+2026-11-28 19:12:29,277 INFO apscheduler.scheduler: Removed job planner-alarm:class:12:2026-12-03T12-10+06-00
+2026-11-28 19:12:29,278 INFO apscheduler.scheduler: Removed job planner-alarm:class:13:2026-12-03T13-40+06-00
+2026-11-28 19:12:29,278 INFO apscheduler.scheduler: Removed job planner-alarm:class:2:2026-12-05T09-30+06-00
+2026-11-28 19:12:29,278 INFO apscheduler.scheduler: Removed job planner-alarm:class:3:2026-12-05T10-20+06-00
+2026-11-28 19:12:29,278 INFO apscheduler.scheduler: Removed job planner-alarm:class:15:2026-12-05T18-55+06-00
+2026-11-28 19:12:29,301 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:12:29,307 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:12:29,309 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:12:29,317 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:12:29,325 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:12:29,325 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:12:29,334 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:12:29,342 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:12:29,348 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:12:29,351 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:12:29,359 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:12:29,366 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:12:29,371 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:12:29,400 WARNING ai_planner: AI schedule unavailable; using offline ordering: OPENAI_API_KEY is not set.
+2026-11-28 19:12:34,664 INFO apscheduler.scheduler: Removed job planner-alarm:class:4:2026-12-01T10-20+06-00
+2026-11-28 19:12:34,664 INFO apscheduler.scheduler: Removed job planner-alarm:class:5:2026-12-01T11-20+06-00
+2026-11-28 19:12:34,664 INFO apscheduler.scheduler: Removed job planner-alarm:class:6:2026-12-01T12-10+06-00
+2026-11-28 19:12:34,664 INFO apscheduler.scheduler: Removed job planner-alarm:class:7:2026-12-01T13-40+06-00
+2026-11-28 19:12:34,664 INFO apscheduler.scheduler: Removed job planner-alarm:class:8:2026-12-02T09-30+06-00
+2026-11-28 19:12:34,664 INFO apscheduler.scheduler: Removed job planner-alarm:class:9:2026-12-02T11-20+06-00
+2026-11-28 19:12:34,664 INFO apscheduler.scheduler: Removed job planner-alarm:class:10:2026-12-02T12-10+06-00
+2026-11-28 19:12:34,664 INFO apscheduler.scheduler: Removed job planner-alarm:class:11:2026-12-02T13-40+06-00
+2026-11-28 19:12:34,664 INFO apscheduler.scheduler: Removed job planner-alarm:class:1:2026-12-03T09-45+06-00
+2026-11-28 19:12:34,664 INFO apscheduler.scheduler: Removed job planner-alarm:class:12:2026-12-03T12-10+06-00
+2026-11-28 19:12:34,664 INFO apscheduler.scheduler: Removed job planner-alarm:class:13:2026-12-03T13-40+06-00
+2026-11-28 19:12:34,664 INFO apscheduler.scheduler: Removed job planner-alarm:class:2:2026-12-05T09-30+06-00
+2026-11-28 19:12:34,664 INFO apscheduler.scheduler: Removed job planner-alarm:class:3:2026-12-05T10-20+06-00
+2026-11-28 19:12:34,692 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:12:34,699 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:12:34,701 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:12:34,712 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:12:34,718 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:12:34,722 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:12:34,731 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:12:34,737 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:12:34,743 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:12:34,750 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:12:34,755 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:12:34,759 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:12:34,768 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:14:49,474 INFO apscheduler.scheduler: Removed job planner-alarm:class:4:2026-12-01T10-20+06-00
+2026-11-28 19:14:49,474 INFO apscheduler.scheduler: Removed job planner-alarm:class:5:2026-12-01T11-20+06-00
+2026-11-28 19:14:49,474 INFO apscheduler.scheduler: Removed job planner-alarm:class:6:2026-12-01T12-10+06-00
+2026-11-28 19:14:49,474 INFO apscheduler.scheduler: Removed job planner-alarm:class:7:2026-12-01T13-40+06-00
+2026-11-28 19:14:49,474 INFO apscheduler.scheduler: Removed job planner-alarm:class:8:2026-12-02T09-30+06-00
+2026-11-28 19:14:49,474 INFO apscheduler.scheduler: Removed job planner-alarm:class:9:2026-12-02T11-20+06-00
+2026-11-28 19:14:49,474 INFO apscheduler.scheduler: Removed job planner-alarm:class:10:2026-12-02T12-10+06-00
+2026-11-28 19:14:49,474 INFO apscheduler.scheduler: Removed job planner-alarm:class:11:2026-12-02T13-40+06-00
+2026-11-28 19:14:49,474 INFO apscheduler.scheduler: Removed job planner-alarm:class:1:2026-12-03T09-45+06-00
+2026-11-28 19:14:49,474 INFO apscheduler.scheduler: Removed job planner-alarm:class:12:2026-12-03T12-10+06-00
+2026-11-28 19:14:49,474 INFO apscheduler.scheduler: Removed job planner-alarm:class:13:2026-12-03T13-40+06-00
+2026-11-28 19:14:49,474 INFO apscheduler.scheduler: Removed job planner-alarm:class:2:2026-12-05T09-30+06-00
+2026-11-28 19:14:49,474 INFO apscheduler.scheduler: Removed job planner-alarm:class:3:2026-12-05T10-20+06-00
+2026-11-28 19:14:49,503 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:14:49,503 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:14:49,518 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:14:49,524 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:14:49,535 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:14:49,539 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:14:49,546 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:14:49,554 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:14:49,556 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:14:49,562 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:14:49,570 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:14:49,570 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:14:49,582 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:14:49,584 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:14:49,618 WARNING ai_planner: AI schedule unavailable; using offline ordering: OPENAI_API_KEY is not set.
+2026-11-28 19:14:55,733 INFO apscheduler.scheduler: Removed job planner-alarm:class:16:2026-11-28T19-20+06-00
+2026-11-28 19:14:55,733 INFO apscheduler.scheduler: Removed job planner-alarm:class:4:2026-12-01T10-20+06-00
+2026-11-28 19:14:55,733 INFO apscheduler.scheduler: Removed job planner-alarm:class:5:2026-12-01T11-20+06-00
+2026-11-28 19:14:55,733 INFO apscheduler.scheduler: Removed job planner-alarm:class:6:2026-12-01T12-10+06-00
+2026-11-28 19:14:55,733 INFO apscheduler.scheduler: Removed job planner-alarm:class:7:2026-12-01T13-40+06-00
+2026-11-28 19:14:55,733 INFO apscheduler.scheduler: Removed job planner-alarm:class:8:2026-12-02T09-30+06-00
+2026-11-28 19:14:55,733 INFO apscheduler.scheduler: Removed job planner-alarm:class:9:2026-12-02T11-20+06-00
+2026-11-28 19:14:55,749 INFO apscheduler.scheduler: Removed job planner-alarm:class:10:2026-12-02T12-10+06-00
+2026-11-28 19:14:55,749 INFO apscheduler.scheduler: Removed job planner-alarm:class:11:2026-12-02T13-40+06-00
+2026-11-28 19:14:55,749 INFO apscheduler.scheduler: Removed job planner-alarm:class:1:2026-12-03T09-45+06-00
+2026-11-28 19:14:55,749 INFO apscheduler.scheduler: Removed job planner-alarm:class:12:2026-12-03T12-10+06-00
+2026-11-28 19:14:55,749 INFO apscheduler.scheduler: Removed job planner-alarm:class:13:2026-12-03T13-40+06-00
+2026-11-28 19:14:55,749 INFO apscheduler.scheduler: Removed job planner-alarm:class:2:2026-12-05T09-30+06-00
+2026-11-28 19:14:55,749 INFO apscheduler.scheduler: Removed job planner-alarm:class:3:2026-12-05T10-20+06-00
+2026-11-28 19:14:55,780 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:14:55,785 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:14:55,797 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:14:55,806 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:14:55,814 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:14:55,817 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:14:55,830 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:14:55,838 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:14:55,847 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:14:55,850 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:14:55,864 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:14:55,867 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:14:55,880 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:14:55,887 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:15:00,019 INFO apscheduler.executors.default: Running job "VoiceNotifier._fire_alert (trigger: date[2026-11-28 19:15:00 +06], next run at: 2026-11-28 19:15:00 +06)" (scheduled at 2026-11-28 19:15:00+06:00)
+2026-11-28 19:15:00,019 INFO apscheduler.scheduler: Removed job planner-alarm:class:16:2026-11-28T19-20+06-00
+2026-11-28 19:15:02,724 INFO apscheduler.executors.default: Job "VoiceNotifier._fire_alert (trigger: date[2026-11-28 19:15:00 +06], next run at: 2026-11-28 19:15:00 +06)" executed successfully
+2026-11-28 19:15:16,244 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-11-28 19:20:16,224 INFO apscheduler.scheduler: Removed job planner-alarm:class:16:2026-11-28T19-20+06-00
+2026-11-28 19:20:16,225 INFO apscheduler.executors.default: Running job "VoiceNotifier._fire_alert (trigger: date[2026-11-28 19:20:16 +06], next run at: 2026-11-28 19:20:16 +06)" (scheduled at 2026-11-28 19:20:16.223060+06:00)
+2026-11-28 19:20:16,300 INFO apscheduler.executors.default: Job "VoiceNotifier._fire_alert (trigger: date[2026-11-28 19:20:16 +06], next run at: 2026-11-28 19:20:16 +06)" executed successfully
