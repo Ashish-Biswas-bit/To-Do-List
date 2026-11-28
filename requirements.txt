@@ -9,3 +9,5 @@ plyer>=2.1.0
 pystray>=0.19.5
 Pillow>=10.2.0
 requests>=2.31.0
+keyring>=25.0.0
+SpeechRecognition[audio]>=3.10.1

@@ -16,6 +16,7 @@ A Python desktop app for managing academic tasks, recurring classes, dated sched
 - Configurable day/hour/minute alert lead times for classes, assignments, exams, study sessions, projects, and personal tasks.
 - APScheduler rebuilds one-time reminder jobs from SQLite at startup and after item or alert-setting changes. Reminders use the `Asia/Dhaka` timezone; date-only deadlines alert at 9:00 AM, and assignment reminders retain the same-day 6:00 PM alert.
 - Stoppable alarm popups with a looping custom or generated WAV ringtone, desktop notification, edge-TTS speech, pyttsx3 fallback, and five-minute snooze.
+- Hands-free and push-to-talk Ash Assistant with the Hey Ash wake word, Bangla/English voice input and replies, and OpenRouter free-model schedule context.
 - System-tray support, dark/light/system appearance modes, task deadlines, and quick notes/sub-tasks.
 - Local persistence in `study_planner.db`; database migrations and fixed-class seeding run when the app starts.
 
@@ -62,6 +63,10 @@ When these variables are not configured, the planner still creates schedules usi
 
 The app schedules upcoming events from SQLite in the `Asia/Dhaka` timezone and displays a Plyer notification. Settings control category-specific lead times and the optional looping alarm sound; without a selected file, the app generates a WAV alarm. The alarm popup can stop the ringtone and speech or snooze for five minutes. Speech uses edge-TTS and falls back to pyttsx3 if online speech is unavailable. The spoken name defaults to **Ashish** and can be changed in Settings. Closing or minimizing the window keeps the app available in the system tray; use the tray menu to reopen or quit.
 
+## Ash voice assistant
+
+Install dependencies from `requirements.txt`, then add an OpenRouter API key under Settings → Ash Assistant. The key is stored using the operating system credential manager; the base URL and free-model selection are stored in SQLite. Use **Ask Ash** for push-to-talk or turn on **Wake Word: ON** and say “Hey Ash” followed by your question. Speech recognition uses Google’s free `bn-BD`/`en-US` recognition endpoint and therefore requires an internet connection and microphone access. Ash sends the current Asia/Dhaka schedule and nearby assignment/exam deadlines to the selected OpenRouter model. Replies are shown in a dismissible card and spoken with edge-TTS, with pyttsx3 as an offline fallback.
+
 ## Project modules
 
 | File | Purpose |
@@ -70,6 +75,7 @@ The app schedules upcoming events from SQLite in the `Asia/Dhaka` timezone and d
 | [database.py](database.py) | SQLite schema, migrations, fixed-class seeding, and persistence |
 | [ai_planner.py](ai_planner.py) | AI-assisted and offline daily study scheduling |
 | [scheduler_voice.py](scheduler_voice.py) | Background reminders, desktop notifications, and speech |
+| [ash_assistant.py](ash_assistant.py) | OpenRouter requests, schedule context, microphone capture, and assistant speech |
 | [ui_components.py](ui_components.py) | Shared UI components, colors, and sidebar |
 
 `ai_scheduler.py`, `voice_notifier.py`, and `ui_views.py` remain as compatibility modules for the original module names.
