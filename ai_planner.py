@@ -5,15 +5,61 @@ from __future__ import annotations
 import json
 import logging
 import os
+import sqlite3
 from datetime import date, datetime, time, timedelta
 from typing import Any
 
 import requests
 
+import ash_assistant
 import database
 
 LOGGER = logging.getLogger(__name__)
 PRIORITY_WEIGHTS = {"High": 3, "Medium": 2, "Low": 1}
+DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
+DEFAULT_OPENAI_MODEL = "gpt-4o-mini"
+
+
+def _ai_settings() -> tuple[str, str, str]:
+    try:
+        settings = database.get_settings()
+    except sqlite3.Error as exc:
+        LOGGER.warning(
+            "Could not read saved AI settings; checking environment variables: %s",
+            exc,
+        )
+        settings = {}
+
+    try:
+        api_key = ash_assistant.get_api_key().strip()
+    except RuntimeError as exc:
+        LOGGER.warning(
+            "Could not read the OpenRouter key from secure storage; "
+            "checking OPENAI_API_KEY: %s",
+            exc,
+        )
+        api_key = ""
+    api_key = api_key or os.getenv("OPENAI_API_KEY", "").strip()
+    if not api_key:
+        raise RuntimeError(
+            "OpenRouter API key is not set in Settings or OPENAI_API_KEY."
+        )
+
+    base_url = (
+        settings.get("openrouter_base_url", "").strip()
+        or os.getenv("OPENAI_BASE_URL", "").strip()
+        or DEFAULT_OPENAI_BASE_URL
+    ).rstrip("/")
+    if base_url.casefold().startswith("https://openrouter.ai"):
+        base_url = ash_assistant.normalize_api_base_url(base_url)
+    if not base_url.endswith("/chat/completions"):
+        base_url = f"{base_url}/chat/completions"
+    model = (
+        settings.get("openrouter_model", "").strip()
+        or os.getenv("OPENAI_MODEL", "").strip()
+        or DEFAULT_OPENAI_MODEL
+    )
+    return base_url, api_key, model
 
 
 def _parse_clock(value: str) -> time:
@@ -61,11 +107,7 @@ def _ai_order(
     free_windows: list[tuple[datetime, datetime]],
     class_blocks: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    api_key = os.getenv("OPENAI_API_KEY", "").strip()
-    if not api_key:
-        raise RuntimeError("OPENAI_API_KEY is not set.")
-    endpoint = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1/chat/completions")
-    model = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
+    endpoint, api_key, model = _ai_settings()
     data = [
         {
             key: task.get(key)
@@ -99,7 +141,11 @@ def _ai_order(
     )
     response = requests.post(
         endpoint,
-        headers={"Authorization": f"Bearer {api_key}"},
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "HTTP-Referer": "http://localhost",
+            "X-Title": "StudyFlow Planner",
+        },
         json={
             "model": model,
             "messages": [{"role": "user", "content": prompt}],

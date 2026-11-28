@@ -16,7 +16,7 @@ A Python desktop app for managing academic tasks, recurring classes, dated sched
 - Configurable day/hour/minute alert lead times for classes, assignments, exams, study sessions, projects, and personal tasks.
 - APScheduler rebuilds one-time reminder jobs from SQLite at startup and after item or alert-setting changes. Reminders use the `Asia/Dhaka` timezone; date-only deadlines alert at 9:00 AM, and assignment reminders retain the same-day 6:00 PM alert.
 - Stoppable alarm popups with a looping custom or generated WAV ringtone, desktop notification, edge-TTS speech, pyttsx3 fallback, and five-minute snooze.
-- Hands-free and push-to-talk Ash Assistant with the Hey Ash wake word, Bangla/English voice input and replies, and OpenRouter free-model schedule context.
+- Hands-free Ash Assistant with the Hey Ash wake word, Bangla/English voice input and replies, and OpenRouter free-model schedule context.
 - System-tray support, dark/light/system appearance modes, task deadlines, and quick notes/sub-tasks.
 - Local persistence in `study_planner.db`; database migrations and fixed-class seeding run when the app starts.
 
@@ -65,7 +65,7 @@ The app schedules upcoming events from SQLite in the `Asia/Dhaka` timezone and d
 
 ## Ash voice assistant
 
-Install dependencies from `requirements.txt`, then add an OpenRouter API key under Settings → Ash Assistant. The key is stored using the operating system credential manager; the base URL and free-model selection are stored in SQLite. Use **Ask Ash** for push-to-talk or turn on **Wake Word: ON** and say “Hey Ash” followed by your question. Speech recognition uses Google’s free `bn-BD`/`en-US` recognition endpoint and therefore requires an internet connection and microphone access. Ash sends the current Asia/Dhaka schedule and nearby assignment/exam deadlines to the selected OpenRouter model. Replies are shown in a dismissible card and spoken with edge-TTS, with pyttsx3 as an offline fallback.
+Install dependencies from `requirements.txt`, then add an OpenRouter API key under Settings → Ash Assistant. The OpenRouter key and optional Groq Whisper STT key are stored using the operating system credential manager; the base URL, free-model selection, direct-conversation mode, and enabled state are stored in SQLite. The **AI Study Schedule** generator uses the same saved OpenRouter credentials and model, with `OPENAI_API_KEY`, `OPENAI_BASE_URL`, and `OPENAI_MODEL` as fallbacks. Ash voice is enabled by default and resumes listening automatically on startup; use the **Ash: Enabled / Ash: Disabled** navbar toggle to persistently control microphone access. Say “Hey Ash” followed by your question, or pause after the wake word and ask once the chime sounds. Ash also accepts Bangla phonetic wake-word variants and remains ready for follow-up questions for 15 seconds after replying. Enable **Direct Mode (No Wake-Word Required)** in Settings to send recognized speech longer than one word to Ash without a wake phrase. Speech is captured as 16 kHz audio and recognized with Google’s `en-US`/`bn-BD` service, with optional Groq Whisper and local PocketSphinx fallbacks. Online recognition requires internet access; install PocketSphinx separately to enable offline recognition. Normal silence or unintelligible audio does not display a toast. Ash sends the current Asia/Dhaka schedule and nearby assignment/exam deadlines to the selected OpenRouter model. Replies are shown in a dismissible card and spoken with edge-TTS, with pyttsx3 as an offline fallback.
 
 ## Project modules
 

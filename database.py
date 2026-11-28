@@ -80,8 +80,10 @@ DEFAULT_SETTINGS = {
     "study_goal_minutes": "120",
     "appearance": "System",
     "display_name": "Ashish",
-    "openrouter_base_url": "https://openrouter.ai",
+    "openrouter_base_url": "https://openrouter.ai/api/v1",
     "openrouter_model": "meta-llama/llama-3.3-70b-instruct:free",
+    "ash_voice_enabled": "1",
+    "ash_direct_conversation_enabled": "0",
 }
 
 

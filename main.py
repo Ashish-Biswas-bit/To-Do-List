@@ -6,6 +6,7 @@ import logging
 import os
 import threading
 import calendar as month_calendar
+import traceback
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -175,7 +176,9 @@ class StudyPlannerApp:
         self._voice_mic_lock = threading.Lock()
         self._voice_stop = threading.Event()
         self._wake_thread: threading.Thread | None = None
+        self._wake_restart_pending = False
         self._assistant_card: ctk.CTkToplevel | None = None
+        self._assistant_heard_generation = 0
         self._editing_task_id: int | None = None
         self._schedule_revision = 0
         self._schedule_lock = threading.Lock()
@@ -195,6 +198,16 @@ class StudyPlannerApp:
 
         database.initialize_database()
         self.settings = database.get_settings()
+        configured_base_url = self.settings.get(
+            "openrouter_base_url", "https://openrouter.ai/api/v1"
+        )
+        normalized_base_url = ash_assistant.normalize_api_base_url(
+            configured_base_url
+        )
+        if normalized_base_url != configured_base_url:
+            database.set_settings({"openrouter_base_url": normalized_base_url})
+            self.settings["openrouter_base_url"] = normalized_base_url
+        self.ash_voice_enabled = self.settings.get("ash_voice_enabled", "1") == "1"
         ctk.set_appearance_mode(self.settings.get("appearance", "System"))
         self._build_shell()
         self._build_weekly_routine_page()
@@ -213,6 +226,8 @@ class StudyPlannerApp:
         if database.get_tasks(include_done=False):
             self.root.after(350, lambda: self.generate_schedule(automatic=True))
         self.root.after(60_000, self._refresh_clock)
+        if self.ash_voice_enabled:
+            self.root.after(0, self.start_voice_listener)
 
     def _build_shell(self) -> None:
         self.root.grid_rowconfigure(0, weight=1)
@@ -240,33 +255,26 @@ class StudyPlannerApp:
             self.topbar, text="", text_color=("#CBD5E1", "#CBD5E1")
         )
         self.clock_label.grid(row=0, column=1, padx=(8, 14))
-        ctk.CTkButton(
-            self.topbar,
-            text="🎤 Ask Ash",
-            width=104,
-            height=30,
-            command=self._start_voice_query,
-        ).grid(row=0, column=2, padx=4, pady=5)
-        self.wake_word_button = ctk.CTkButton(
-            self.topbar,
-            text="Wake Word: OFF",
-            width=128,
-            height=30,
-            fg_color=("#475569", "#475569"),
-            hover_color=("#334155", "#334155"),
-            command=self._toggle_wake_word,
-        )
-        self.wake_word_button.grid(row=0, column=3, padx=4, pady=5)
         self.assistant_status = ctk.CTkLabel(
             self.topbar,
-            text="Ash: idle",
+            text="Ash: Listening" if self.ash_voice_enabled else "Ash: Off",
             text_color=("#CBD5E1", "#CBD5E1"),
-            width=90,
+            width=132,
             height=28,
             corner_radius=8,
             fg_color=("#334155", "#334155"),
         )
-        self.assistant_status.grid(row=0, column=4, padx=4)
+        self.assistant_status.grid(row=0, column=2, padx=4)
+        self.ash_voice_button = ctk.CTkButton(
+            self.topbar,
+            text="Ash: Enabled" if self.ash_voice_enabled else "Ash: Disabled",
+            width=118,
+            height=30,
+            fg_color=("#059669", "#047857") if self.ash_voice_enabled else ("#475569", "#475569"),
+            hover_color=("#047857", "#065f46") if self.ash_voice_enabled else ("#334155", "#334155"),
+            command=self._toggle_ash_voice,
+        )
+        self.ash_voice_button.grid(row=0, column=3, padx=4, pady=5)
         self.theme_menu = ctk.CTkOptionMenu(
             self.topbar,
             values=["System", "Dark", "Light"],
@@ -274,13 +282,24 @@ class StudyPlannerApp:
             command=self._set_theme,
         )
         self.theme_menu.set(self.settings.get("appearance", "System"))
-        self.theme_menu.grid(row=0, column=5, padx=(4, 16), pady=5)
+        self.theme_menu.grid(row=0, column=4, padx=(4, 16), pady=5)
 
         self.page_host = ctk.CTkFrame(self.main_area, fg_color="transparent")
         self.page_host.grid(row=1, column=0, sticky="nsew", padx=18, pady=(8, 10))
         self.page_host.grid_rowconfigure(0, weight=1)
         self.page_host.grid_columnconfigure(0, weight=1)
         self.pages: dict[str, ctk.CTkFrame] = {}
+        self.assistant_heard_label = ctk.CTkLabel(
+            self.main_area,
+            text="",
+            corner_radius=8,
+            fg_color=("#F1F5F9", "#1E293B"),
+            text_color=("#475569", "#CBD5E1"),
+            font=ctk.CTkFont(size=10),
+            wraplength=360,
+            padx=10,
+            pady=6,
+        )
         self.clock_label.configure(text=datetime.now().strftime("%A, %B %d"))
 
     def _new_page(self, name: str) -> ctk.CTkFrame:
@@ -1002,7 +1021,10 @@ class StudyPlannerApp:
         )
         self.openrouter_base_url_entry = ctk.CTkEntry(ai_settings, width=370)
         self.openrouter_base_url_entry.insert(
-            0, self.settings.get("openrouter_base_url", "https://openrouter.ai")
+            0,
+            self.settings.get(
+                "openrouter_base_url", "https://openrouter.ai/api/v1"
+            ),
         )
         self.openrouter_base_url_entry.grid(row=1, column=1, sticky="w", padx=10, pady=5)
         ctk.CTkLabel(ai_settings, text="API Key").grid(
@@ -1018,8 +1040,21 @@ class StudyPlannerApp:
         except RuntimeError as exc:
             LOGGER.warning("OpenRouter credential storage is unavailable: %s", exc)
         self.openrouter_api_key_entry.grid(row=2, column=1, sticky="w", padx=10, pady=5)
-        ctk.CTkLabel(ai_settings, text="Model Name").grid(
+        ctk.CTkLabel(ai_settings, text="Whisper STT Key (Groq - Optional)").grid(
             row=3, column=0, sticky="w", padx=17, pady=5
+        )
+        self.groq_stt_key_entry = ctk.CTkEntry(
+            ai_settings, width=370, show="*"
+        )
+        try:
+            saved_groq_stt_key = ash_assistant.get_groq_stt_key()
+            if saved_groq_stt_key:
+                self.groq_stt_key_entry.insert(0, saved_groq_stt_key)
+        except RuntimeError as exc:
+            LOGGER.warning("Groq STT credential storage is unavailable: %s", exc)
+        self.groq_stt_key_entry.grid(row=3, column=1, sticky="w", padx=10, pady=5)
+        ctk.CTkLabel(ai_settings, text="Model Name").grid(
+            row=4, column=0, sticky="w", padx=17, pady=5
         )
         self.openrouter_model_menu = ctk.CTkComboBox(
             ai_settings,
@@ -1032,12 +1067,24 @@ class StudyPlannerApp:
                 "openrouter_model", ash_assistant.FREE_MODELS[0]
             )
         )
-        self.openrouter_model_menu.grid(row=3, column=1, sticky="w", padx=10, pady=5)
+        self.openrouter_model_menu.grid(row=4, column=1, sticky="w", padx=10, pady=5)
+        self.direct_conversation_checkbox = ctk.CTkCheckBox(
+            ai_settings,
+            text="Direct Mode (No Wake-Word Required)",
+            width=520,
+        )
+        if self.settings.get("ash_direct_conversation_enabled", "0") == "1":
+            self.direct_conversation_checkbox.select()
+        else:
+            self.direct_conversation_checkbox.deselect()
+        self.direct_conversation_checkbox.grid(
+            row=5, column=0, columnspan=2, sticky="w", padx=17, pady=5
+        )
         ctk.CTkLabel(
             ai_settings,
-            text="The API key is stored in your system credential manager, not in SQLite.",
+            text="API keys are stored in your system credential manager, not in SQLite.",
             text_color=("gray48", "gray62"),
-        ).grid(row=4, column=0, columnspan=2, sticky="w", padx=17, pady=(4, 12))
+        ).grid(row=6, column=0, columnspan=2, sticky="w", padx=17, pady=(4, 12))
 
         ctk.CTkButton(page, text="Save settings", command=self.save_settings).grid(
             row=4, column=0, sticky="w", pady=5
@@ -2856,7 +2903,9 @@ class StudyPlannerApp:
             values["display_name"] = self.display_name_entry.get().strip()
             values["appearance"] = self.theme_menu.get()
             values["alarm_sound_path"] = self.alarm_sound_path
-            base_url = self.openrouter_base_url_entry.get().strip()
+            base_url = ash_assistant.normalize_api_base_url(
+                self.openrouter_base_url_entry.get()
+            )
             if not base_url.startswith("https://"):
                 raise ValueError("OpenRouter API Base URL must start with https://.")
             model = self.openrouter_model_menu.get().strip()
@@ -2864,9 +2913,15 @@ class StudyPlannerApp:
                 raise ValueError("Choose one of the listed OpenRouter free models.")
             values["openrouter_base_url"] = base_url.rstrip("/")
             values["openrouter_model"] = model
+            values["ash_direct_conversation_enabled"] = int(
+                self.direct_conversation_checkbox.get()
+            )
             ash_assistant.save_api_key(self.openrouter_api_key_entry.get())
+            ash_assistant.save_groq_stt_key(self.groq_stt_key_entry.get())
             database.set_settings(values)
             self.settings = database.get_settings()
+            if self.ash_voice_enabled:
+                self._restart_voice_listener()
             if not self._reload_reminder_jobs():
                 return
             self._show_info("Settings saved.")
@@ -2876,135 +2931,312 @@ class StudyPlannerApp:
             LOGGER.exception("Could not save settings.")
             self._show_error("Settings could not be saved.")
 
-    def _toggle_wake_word(self) -> None:
-        if self._wake_thread is not None and self._wake_thread.is_alive():
-            self._wake_stop.set()
-            self.wake_word_button.configure(
-                text="Wake Word: OFF",
+    def _toggle_ash_voice(self) -> None:
+        enabled = not self.ash_voice_enabled
+        try:
+            database.set_settings({"ash_voice_enabled": int(enabled)})
+        except Exception:
+            LOGGER.exception("Could not save the Ash voice state.")
+            self._show_error("Ash voice state could not be saved.")
+            return
+        self.ash_voice_enabled = enabled
+        self._update_ash_voice_button()
+        if enabled:
+            self.start_voice_listener()
+        else:
+            self._stop_voice_listener()
+            self._set_assistant_status("Ash: Off")
+
+    def _update_ash_voice_button(self) -> None:
+        if self.ash_voice_enabled:
+            self.ash_voice_button.configure(
+                text="Ash: Enabled",
+                fg_color=("#059669", "#047857"),
+                hover_color=("#047857", "#065f46"),
+            )
+        else:
+            self.ash_voice_button.configure(
+                text="Ash: Disabled",
                 fg_color=("#475569", "#475569"),
                 hover_color=("#334155", "#334155"),
             )
-            self._set_assistant_status("Ash: idle")
+
+    def _stop_voice_listener(self) -> None:
+        self._wake_stop.set()
+        self._voice_stop.set()
+        try:
+            ash_assistant.stop_speech()
+        except Exception:
+            LOGGER.exception("Could not stop Ash speech playback.")
+            self._show_assistant_card(
+                "Ash was disabled, but voice playback did not stop cleanly.",
+                error=True,
+            )
+        try:
+            ash_assistant.stop_wake_listener()
+        except Exception:
+            LOGGER.exception("Could not immediately close the Ash microphone.")
+            self._show_assistant_card(
+                "Ash was disabled, but the microphone did not close cleanly.",
+                error=True,
+            )
+
+    def _restart_voice_listener(self) -> None:
+        if not self.ash_voice_enabled or self._closing:
+            return
+        self._set_assistant_status("Ash: Restarting...")
+        self._stop_voice_listener()
+        self.start_voice_listener()
+
+    def start_voice_listener(self) -> None:
+        if not self.ash_voice_enabled or self._closing:
+            return
+        previous_thread = self._wake_thread
+        if previous_thread is not None and previous_thread.is_alive():
+            if not self._wake_stop.is_set() or self._wake_restart_pending:
+                return
+            self._set_assistant_status("Ash: Restarting...")
+            self._wake_restart_pending = True
+            try:
+                threading.Thread(
+                    target=self._wait_for_previous_listener,
+                    args=(previous_thread,),
+                    name="ash-wake-restart",
+                    daemon=True,
+                ).start()
+            except Exception as exc:
+                self._wake_restart_pending = False
+                traceback.print_exc()
+                self._on_wake_error(
+                    f"Could not restart the Ash listener ({type(exc).__name__}): {exc}"
+                )
             return
         self._wake_stop = threading.Event()
-        self.wake_word_button.configure(
-            text="Wake Word: ON",
-            fg_color=("#15803d", "#15803d"),
-            hover_color=("#166534", "#166534"),
-        )
+        self._voice_stop = threading.Event()
+        self._assistant_busy.clear()
         self._wake_thread = threading.Thread(
-            target=ash_assistant.listen_for_wake_word,
+            target=self._voice_listener_worker,
             args=(
                 self._wake_stop,
                 self._assistant_busy,
                 self._voice_mic_lock,
-                self._on_wake_detected,
-                self._on_wake_error,
             ),
             name="ash-wake-word",
             daemon=True,
         )
-        self._wake_thread.start()
-        self._set_assistant_status("Wake word active")
-
-    def _start_voice_query(self) -> None:
-        if self._assistant_busy.is_set():
-            self._set_assistant_status("Ash is busy")
+        try:
+            self._wake_thread.start()
+        except Exception as exc:
+            traceback.print_exc()
+            self._on_wake_error(
+                f"Could not start the Ash listener ({type(exc).__name__}): {exc}"
+            )
             return
-        self._assistant_busy.set()
-        self._voice_stop = threading.Event()
-        self._set_assistant_status("Listening...")
-        threading.Thread(
-            target=self._capture_voice_question,
-            name="ash-voice-query",
-            daemon=True,
-        ).start()
+        self._set_assistant_status("Ash: Listening")
 
-    def _capture_voice_question(self) -> None:
+    def _wait_for_previous_listener(self, previous_thread: threading.Thread) -> None:
+        while previous_thread.is_alive() and not self._closing:
+            previous_thread.join(timeout=1.0)
+        if not self._closing:
+            self._run_on_ui_thread(self._finish_listener_restart)
+
+    def _finish_listener_restart(self) -> None:
+        self._wake_restart_pending = False
+        if self.ash_voice_enabled and not self._closing:
+            self.start_voice_listener()
+
+    def _voice_listener_worker(
+        self,
+        stop_event: threading.Event,
+        busy_event: threading.Event,
+        microphone_lock: threading.Lock,
+    ) -> None:
         try:
-            with self._voice_mic_lock:
-                question = ash_assistant.listen_once(self._voice_stop)
-            self._answer_voice_question(question)
+            ash_assistant.listen_for_wake_word(
+                stop_event,
+                busy_event,
+                microphone_lock,
+                self._on_wake_detected,
+                self._on_wake_error,
+                self._on_assistant_heard,
+                lambda: self.settings.get(
+                    "ash_direct_conversation_enabled", "0"
+                ) == "1",
+            )
+            if not stop_event.is_set():
+                self._on_wake_error("Ash listener stopped unexpectedly.")
         except Exception as exc:
-            LOGGER.exception("Could not capture the voice question.")
-            self._assistant_failed(str(exc))
+            if stop_event.is_set():
+                LOGGER.debug("Ash listener stopped while shutting down.", exc_info=True)
+                return
+            traceback.print_exc()
+            self._on_wake_error(
+                f"Ash listener crashed ({type(exc).__name__}): {exc}"
+            )
 
-    def _on_wake_detected(self, source: Any, recognizer: Any) -> None:
-        ash_assistant.play_listening_chime()
-        self._run_on_ui_thread(lambda: self._set_assistant_status("Listening..."))
+    def _on_wake_detected(
+        self, source: Any, recognizer: Any, wake_transcript: str
+    ) -> None:
+        if not self.ash_voice_enabled or self._wake_stop.is_set():
+            self._assistant_busy.clear()
+            return
+        self._run_on_ui_thread(lambda: self._set_assistant_status("Ash: Thinking..."))
         self._voice_stop = threading.Event()
         try:
-            with self._voice_mic_lock:
-                question = ash_assistant.listen_after_wake(
-                    source, recognizer, self._voice_stop
+            question = ash_assistant.extract_wake_command(wake_transcript)
+            if question is None:
+                question = wake_transcript.strip()
+            if not question:
+                raise RuntimeError("The recognized speech did not contain a question.")
+            if ash_assistant.needs_follow_up(question):
+                ash_assistant.play_listening_chime()
+                self._run_on_ui_thread(
+                    lambda: self._set_assistant_status("Ash: Ask now...")
                 )
-            self._answer_voice_question(question)
+                with self._voice_mic_lock:
+                    question = ash_assistant.listen_after_wake(
+                        source, recognizer, self._voice_stop
+                    )
+                self._run_on_ui_thread(
+                    lambda: self._set_assistant_status("Ash: Thinking...")
+                )
+            if self.ash_voice_enabled and not self._wake_stop.is_set():
+                self._answer_voice_question(question or "")
+            else:
+                self._assistant_busy.clear()
         except Exception as exc:
-            LOGGER.exception("Could not capture the question after the wake word.")
-            self._assistant_failed(str(exc))
+            if self.ash_voice_enabled and not self._wake_stop.is_set():
+                LOGGER.exception("Could not capture the question after the wake word.")
+                self._assistant_failed(str(exc))
+            else:
+                self._assistant_busy.clear()
 
     def _answer_voice_question(self, question: str) -> None:
         try:
+            if not self.ash_voice_enabled or self._voice_stop.is_set():
+                return
             if not question.strip():
                 raise RuntimeError("I didn't hear a question. Please try again.")
-            self._run_on_ui_thread(lambda: self._set_assistant_status("Thinking..."))
+            self._run_on_ui_thread(lambda: self._set_assistant_status("Ash: Thinking..."))
             response = ash_assistant.ask_openrouter(
                 question,
                 ash_assistant.get_api_key(),
                 self.settings.get("openrouter_base_url", "https://openrouter.ai"),
                 self.settings.get("openrouter_model", ash_assistant.FREE_MODELS[0]),
             )
+            if not self.ash_voice_enabled or self._voice_stop.is_set():
+                return
             self._run_on_ui_thread(lambda: self._show_assistant_card(response))
+            self._run_on_ui_thread(
+                lambda: self._set_assistant_status("Ash: Speaking...")
+            )
             try:
                 ash_assistant.speak_reply(response, self._voice_stop)
             except Exception as exc:
                 LOGGER.exception("Ash replied, but speech playback failed.")
                 self._run_on_ui_thread(
-                    lambda error=str(exc): self._show_error(
-                        f"Ash replied, but voice playback failed: {error}"
+                    lambda error=str(exc): self._show_assistant_card(
+                        f"Ash replied, but voice playback failed: {error}",
+                        error=True,
                     )
                 )
         except Exception as exc:
-            LOGGER.exception("Ash could not answer the voice question.")
-            self._assistant_failed(str(exc))
+            if self.ash_voice_enabled and not self._voice_stop.is_set():
+                LOGGER.exception("Ash could not answer the voice question.")
+                self._assistant_failed(str(exc), speak_fallback=True)
         finally:
             self._assistant_busy.clear()
             self._run_on_ui_thread(self._restore_assistant_status)
 
-    def _assistant_failed(self, message: str) -> None:
-        self._assistant_busy.clear()
+    def _assistant_failed(self, message: str, speak_fallback: bool = False) -> None:
         self._run_on_ui_thread(
-            lambda error=message: self._show_error(f"Ash could not help: {error}")
+            lambda error=message: self._show_assistant_card(error, error=True)
         )
+        if speak_fallback and self.ash_voice_enabled and not self._voice_stop.is_set():
+            self._run_on_ui_thread(
+                lambda: self._set_assistant_status("Ash: Speaking...")
+            )
+            try:
+                ash_assistant.speak_offline(
+                    "Sorry Ashish, I could not connect to OpenRouter. "
+                    "Please check your API key or internet connection.",
+                    self._voice_stop,
+                )
+            except Exception:
+                LOGGER.exception("Offline error speech could not be played.")
+        self._assistant_busy.clear()
         self._run_on_ui_thread(self._restore_assistant_status)
 
     def _on_wake_error(self, message: str) -> None:
         self._wake_stop.set()
         self._run_on_ui_thread(
-            lambda: self.wake_word_button.configure(
-                text="Wake Word: OFF",
-                fg_color=("#475569", "#475569"),
-                hover_color=("#334155", "#334155"),
-            )
+            lambda: self._set_assistant_status("Ash: Error")
         )
         self._run_on_ui_thread(
-            lambda error=message: self._show_error(error)
+            lambda error=message: self._show_assistant_card(error, error=True)
         )
-        self._run_on_ui_thread(self._restore_assistant_status)
+
+    def _on_assistant_heard(self, transcript: str) -> None:
+        self._run_on_ui_thread(
+            lambda heard=transcript: self._show_assistant_heard(heard)
+        )
+
+    def _show_assistant_heard(self, transcript: str) -> None:
+        if self._closing:
+            return
+        self._assistant_heard_generation += 1
+        generation = self._assistant_heard_generation
+        if transcript.startswith("Transcription failed:"):
+            message = transcript
+        else:
+            message = f'Heard: "{transcript[:150]}"'
+        self.assistant_heard_label.configure(text=message[:160])
+        self.assistant_heard_label.place(
+            relx=0.985, rely=0.975, anchor="se"
+        )
+        self.root.after(
+            2500,
+            lambda selected=generation: self._hide_assistant_heard(selected),
+        )
+
+    def _hide_assistant_heard(self, generation: int) -> None:
+        if (
+            generation == self._assistant_heard_generation
+            and not self._closing
+        ):
+            self.assistant_heard_label.place_forget()
 
     def _set_assistant_status(self, message: str) -> None:
         if not self._closing and hasattr(self, "assistant_status"):
-            if message == "Listening...":
+            if message.startswith("Ash: Listening"):
                 self.assistant_status.configure(
                     text=message,
                     text_color="#ffffff",
                     fg_color=("#16a34a", "#15803d"),
                 )
-            elif message == "Thinking...":
+            elif message.startswith(("Ash: Thinking", "Ash: Speaking")):
                 self.assistant_status.configure(
                     text=message,
                     text_color="#ffffff",
                     fg_color=("#2563eb", "#1d4ed8"),
+                )
+            elif message == "Ash: Error":
+                self.assistant_status.configure(
+                    text=message,
+                    text_color="#ffffff",
+                    fg_color=("#dc2626", "#b91c1c"),
+                )
+            elif message.startswith("Ash: Ask now"):
+                self.assistant_status.configure(
+                    text=message,
+                    text_color="#ffffff",
+                    fg_color=("#0f766e", "#0f766e"),
+                )
+            elif message == "Ash: Off":
+                self.assistant_status.configure(
+                    text=message,
+                    text_color=("#CBD5E1", "#CBD5E1"),
+                    fg_color=("#334155", "#334155"),
                 )
             else:
                 self.assistant_status.configure(
@@ -3014,15 +3246,19 @@ class StudyPlannerApp:
                 )
 
     def _restore_assistant_status(self) -> None:
-        self._set_assistant_status(
-            "Wake word active"
-            if self._wake_thread is not None
+        if not self.ash_voice_enabled:
+            status = "Ash: Off"
+        elif (
+            self._wake_thread is not None
             and self._wake_thread.is_alive()
             and not self._wake_stop.is_set()
-            else "Ash: idle"
-        )
+        ):
+            status = "Ash: Listening"
+        else:
+            status = "Ash: Idle"
+        self._set_assistant_status(status)
 
-    def _show_assistant_card(self, message: str) -> None:
+    def _show_assistant_card(self, message: str, error: bool = False) -> None:
         if self._closing:
             return
         if self._assistant_card is not None:
@@ -3032,7 +3268,7 @@ class StudyPlannerApp:
                 LOGGER.debug("Could not close the previous Ash card.")
         card = ctk.CTkToplevel(self.root)
         self._assistant_card = card
-        card.title("Ash Assistant")
+        card.title("Ash Assistant" if not error else "Ash Assistant · Error")
         card.geometry("390x270")
         card.transient(self.root)
         card.attributes("-topmost", True)
@@ -3049,7 +3285,7 @@ class StudyPlannerApp:
         card.protocol("WM_DELETE_WINDOW", dismiss_card)
         ctk.CTkLabel(
             card,
-            text="Ash Assistant",
+            text="Ash Assistant" if not error else "Ash Assistant · Error",
             font=ctk.CTkFont(size=16, weight="bold"),
         ).pack(anchor="w", padx=16, pady=(14, 7))
         ctk.CTkLabel(
@@ -3061,8 +3297,8 @@ class StudyPlannerApp:
         ).pack(fill="both", expand=True, padx=16, pady=7)
         ctk.CTkButton(
             card,
-            text="Stop Voice",
-            command=self._stop_assistant_voice,
+            text="Dismiss" if error else "Stop Voice",
+            command=dismiss_card if error else self._stop_assistant_voice,
         ).pack(anchor="e", padx=16, pady=(5, 14))
 
     def _stop_assistant_voice(self) -> None:
