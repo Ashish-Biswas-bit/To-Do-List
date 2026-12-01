@@ -80,8 +80,11 @@ DEFAULT_SETTINGS = {
     "study_goal_minutes": "120",
     "appearance": "System",
     "display_name": "Ashish",
+    "ai_provider": "OpenRouter",
     "openrouter_base_url": "https://openrouter.ai/api/v1",
-    "openrouter_model": "meta-llama/llama-3.3-70b-instruct:free",
+    "openrouter_model": "openrouter/free",
+    "assistant_voice": "bn-IN-TanishaaNeural",
+    "elevenlabs_voice_id": "EXAVITQu4vr4xnSDxMaL",
     "ash_voice_enabled": "1",
     "ash_direct_conversation_enabled": "0",
 }
@@ -161,6 +164,18 @@ def initialize_database() -> None:
         ):
             if column not in class_columns:
                 connection.execute(f"ALTER TABLE weekly_classes ADD COLUMN {column} {definition}")
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS fixed_class_exclusions (
+                course TEXT NOT NULL,
+                teacher TEXT NOT NULL,
+                weekday INTEGER NOT NULL,
+                start_time TEXT NOT NULL,
+                end_time TEXT NOT NULL,
+                PRIMARY KEY (course, teacher, weekday, start_time, end_time)
+            )
+            """
+        )
         connection.execute(
             "UPDATE weekly_classes SET event_type='project' WHERE event_type='task'"
         )
@@ -323,6 +338,15 @@ def initialize_database() -> None:
 
 def _seed_fixed_classes(connection: sqlite3.Connection) -> None:
     for course, teacher, weekday, start_time, end_time in FIXED_WEEKLY_CLASSES:
+        excluded = connection.execute(
+            """
+            SELECT 1 FROM fixed_class_exclusions
+            WHERE course=? AND teacher=? AND weekday=? AND start_time=? AND end_time=?
+            """,
+            (course, teacher, weekday, start_time, end_time),
+        ).fetchone()
+        if excluded:
+            continue
         existing = connection.execute(
             """
             SELECT id FROM weekly_classes
@@ -345,6 +369,27 @@ def _seed_fixed_classes(connection: sqlite3.Connection) -> None:
                 """,
                 (course, teacher, weekday, start_time, end_time),
             )
+
+
+def _exclude_fixed_class(
+    connection: sqlite3.Connection, item: sqlite3.Row
+) -> None:
+    if not item["is_fixed_class"]:
+        return
+    connection.execute(
+        """
+        INSERT OR IGNORE INTO fixed_class_exclusions
+            (course, teacher, weekday, start_time, end_time)
+        VALUES (?, ?, ?, ?, ?)
+        """,
+        (
+            item["course"],
+            item["teacher"],
+            item["weekday"],
+            item["start_time"],
+            item["end_time"],
+        ),
+    )
 
 
 def create_task(
@@ -581,14 +626,13 @@ def add_weekly_class(
         end_time = end.strftime("%H:%M")
 
     with _connect() as connection:
+        existing_item: sqlite3.Row | None = None
         if class_id is not None:
             existing_item = connection.execute(
-                "SELECT is_fixed_class FROM weekly_classes WHERE id=?", (class_id,)
+                "SELECT * FROM weekly_classes WHERE id=?", (class_id,)
             ).fetchone()
             if existing_item is None:
                 raise ValueError("Schedule entry not found.")
-            if existing_item["is_fixed_class"]:
-                raise ValueError("Fixed university classes cannot be edited.")
 
         if not all_day:
             for selected_weekday in selected_weekdays:
@@ -665,6 +709,8 @@ def add_weekly_class(
                 ),
             )
             return int(cursor.lastrowid)
+        if existing_item is not None:
+            _exclude_fixed_class(connection, existing_item)
         connection.execute(
             """
             UPDATE weekly_classes SET course=?, teacher=?, location=?, weekday=?,
@@ -683,12 +729,11 @@ def add_weekly_class(
 def delete_weekly_class(class_id: int) -> None:
     with _connect() as connection:
         item = connection.execute(
-            "SELECT is_fixed_class FROM weekly_classes WHERE id=?", (class_id,)
+            "SELECT * FROM weekly_classes WHERE id=?", (class_id,)
         ).fetchone()
         if item is None:
-            return
-        if item["is_fixed_class"]:
-            raise ValueError("Fixed university classes cannot be deleted.")
+            raise ValueError("Schedule entry not found.")
+        _exclude_fixed_class(connection, item)
         schedule_event_keys = [
             f"schedule:{row['id']}"
             for row in connection.execute(
@@ -885,7 +930,9 @@ def get_schedules(on_date: date | str | None = None) -> list[dict[str, Any]]:
     query = """
         SELECT s.id, s.task_id, s.class_id, s.event_type, s.start_time, s.end_time,
                s.notified, s.is_manual, t.title, t.category, t.priority, t.estimated_minutes,
-               t.deadline, c.course AS class_course, c.teacher, c.location
+               t.deadline, t.course AS task_course, t.teacher AS task_teacher,
+               t.description AS task_description,
+               c.course AS class_course, c.teacher, c.location
         FROM schedules s
         LEFT JOIN tasks t ON t.id=s.task_id
         LEFT JOIN weekly_classes c ON c.id=s.class_id

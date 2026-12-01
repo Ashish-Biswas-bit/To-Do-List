@@ -42,7 +42,7 @@ def _ai_settings() -> tuple[str, str, str]:
     api_key = api_key or os.getenv("OPENAI_API_KEY", "").strip()
     if not api_key:
         raise RuntimeError(
-            "OpenRouter API key is not set in Settings or OPENAI_API_KEY."
+            "AI API key is not set in Settings or OPENAI_API_KEY."
         )
 
     base_url = (
@@ -50,15 +50,32 @@ def _ai_settings() -> tuple[str, str, str]:
         or os.getenv("OPENAI_BASE_URL", "").strip()
         or DEFAULT_OPENAI_BASE_URL
     ).rstrip("/")
-    if base_url.casefold().startswith("https://openrouter.ai"):
+    if (
+        ash_assistant.is_openrouter_endpoint(base_url)
+        or ash_assistant.is_google_gemini_endpoint(base_url)
+    ):
         base_url = ash_assistant.normalize_api_base_url(base_url)
     if not base_url.endswith("/chat/completions"):
         base_url = f"{base_url}/chat/completions"
+    is_openrouter = ash_assistant.is_openrouter_endpoint(base_url)
+    is_google_gemini = ash_assistant.is_google_gemini_endpoint(base_url)
+    default_model = (
+        ash_assistant.DEFAULT_OPENROUTER_MODEL
+        if is_openrouter
+        else ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL
+        if is_google_gemini
+        else DEFAULT_OPENAI_MODEL
+    )
     model = (
         settings.get("openrouter_model", "").strip()
         or os.getenv("OPENAI_MODEL", "").strip()
-        or DEFAULT_OPENAI_MODEL
+        or default_model
     )
+    if is_google_gemini and (
+        model == ash_assistant.DEFAULT_OPENROUTER_MODEL
+        or model.endswith(":free")
+    ):
+        model = default_model
     return base_url, api_key, model
 
 
@@ -139,36 +156,96 @@ def _ai_order(
         f"Day: {day.isoformat()}; existing events: {json.dumps(busy_events)}; "
         f"free windows: {json.dumps(windows)}; tasks: {json.dumps(data)}"
     )
-    response = requests.post(
-        endpoint,
-        headers={
-            "Authorization": f"Bearer {api_key}",
-            "HTTP-Referer": "http://localhost",
-            "X-Title": "StudyFlow Planner",
-        },
-        json={
-            "model": model,
+    by_id = {int(task["id"]): task for task in tasks}
+    if ash_assistant.is_openrouter_endpoint(endpoint):
+        models = ash_assistant.get_openrouter_model_chain(
+            model,
+            endpoint,
+            api_key,
+        )
+    elif ash_assistant.is_google_gemini_endpoint(endpoint):
+        models = ash_assistant.get_google_gemini_model_chain(model)
+    else:
+        models = [model]
+    headers = {"Authorization": f"Bearer {api_key}"}
+    if ash_assistant.is_openrouter_endpoint(endpoint):
+        headers.update(
+            {
+                "HTTP-Referer": "http://localhost",
+                "X-Title": "StudyFlow Planner",
+            }
+        )
+    else:
+        headers["Content-Type"] = "application/json"
+    last_issue = "No model returned a valid task order."
+    for model_name in models:
+        request_payload = {
+            "model": model_name,
             "messages": [{"role": "user", "content": prompt}],
             "temperature": 0.2,
+            "max_tokens": 800,
             "response_format": {"type": "json_object"},
-        },
-        timeout=(5, 25),
-    )
-    response.raise_for_status()
-    content = response.json()["choices"][0]["message"]["content"]
-    parsed = json.loads(content)
-    identifiers = parsed.get("task_ids")
-    if not isinstance(identifiers, list):
-        raise ValueError("AI response did not contain a task_ids list.")
-    by_id = {int(task["id"]): task for task in tasks}
-    ordered = []
-    seen: set[int] = set()
-    for identifier in identifiers:
-        if isinstance(identifier, int) and identifier in by_id and identifier not in seen:
-            ordered.append(by_id[identifier])
-            seen.add(identifier)
-    ordered.extend(task for task in _offline_order(tasks) if int(task["id"]) not in seen)
-    return ordered
+        }
+        if ash_assistant.is_openrouter_endpoint(endpoint):
+            request_payload["reasoning"] = {"effort": "none"}
+        try:
+            response = requests.post(
+                endpoint,
+                headers=headers,
+                json=request_payload,
+                timeout=(4, 12),
+            )
+        except requests.RequestException as exc:
+            last_issue = f"{type(exc).__name__}: {exc}"
+            LOGGER.warning("AI schedule request failed: %s", last_issue)
+            break
+        if response.status_code in {400, 404, 408, 429, 500, 502, 503, 504}:
+            last_issue = (
+                f"HTTP {response.status_code} {response.reason or 'error'} "
+                f"from {model_name}"
+            )
+            LOGGER.warning("AI schedule model fallback: %s", last_issue)
+            continue
+        response.raise_for_status()
+        try:
+            payload = response.json()
+            choices = payload.get("choices", []) if isinstance(payload, dict) else []
+            message = choices[0].get("message", {}) if choices else {}
+            content = message.get("content") if isinstance(message, dict) else None
+        except (AttributeError, IndexError, TypeError, ValueError):
+            content = None
+        if not isinstance(content, str) or not content.strip():
+            last_issue = f"{model_name} returned an empty response."
+            LOGGER.warning("AI schedule model fallback: %s", last_issue)
+            continue
+        try:
+            parsed = json.loads(content)
+        except json.JSONDecodeError:
+            last_issue = f"{model_name} returned invalid JSON."
+            LOGGER.warning("AI schedule model fallback: %s", last_issue)
+            continue
+        identifiers = parsed.get("task_ids") if isinstance(parsed, dict) else None
+        if not isinstance(identifiers, list):
+            last_issue = f"{model_name} returned no task_ids list."
+            LOGGER.warning("AI schedule model fallback: %s", last_issue)
+            continue
+        ordered = []
+        seen: set[int] = set()
+        for identifier in identifiers:
+            if (
+                isinstance(identifier, int)
+                and identifier in by_id
+                and identifier not in seen
+            ):
+                ordered.append(by_id[identifier])
+                seen.add(identifier)
+        ordered.extend(
+            task
+            for task in _offline_order(tasks)
+            if int(task["id"]) not in seen
+        )
+        return ordered
+    raise RuntimeError(f"No available AI model could order tasks. {last_issue}")
 
 
 def generate_schedule(

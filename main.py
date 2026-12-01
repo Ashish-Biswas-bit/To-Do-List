@@ -10,7 +10,7 @@ import traceback
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from tkinter import filedialog
+from tkinter import TclError, filedialog
 from typing import Any, Protocol
 
 import customtkinter as ctk
@@ -43,6 +43,12 @@ PAGE_NAMES = (
     "Settings",
 )
 LOGGER = logging.getLogger(__name__)
+CARD_SURFACE = ("#F8FAFC", "#1E293B")
+AI_PROVIDER_HEADINGS = {
+    ash_assistant.AI_PROVIDER_GOOGLE_GEMINI: "Ash Assistant · Google Gemini",
+    ash_assistant.AI_PROVIDER_OPENROUTER: "Ash Assistant · OpenRouter",
+    ash_assistant.AI_PROVIDER_CUSTOM: "Ash Assistant · Custom",
+}
 
 
 class _TrayIcon(Protocol):
@@ -170,13 +176,18 @@ class StudyPlannerApp:
         self.executor = ThreadPoolExecutor(max_workers=3, thread_name_prefix="study-planner")
         self.selected_day = date.today()
         self.active_page = "Dashboard"
+        self._page_dirty = set(PAGE_NAMES)
+        self._scrollable_frames: list[tuple[str, ctk.CTkScrollableFrame]] = []
+        self._wheel_target: ctk.CTkScrollableFrame | None = None
+        self._wheel_units = 0
+        self._wheel_after_id: str | None = None
         self._closing = False
         self._wake_stop = threading.Event()
         self._assistant_busy = threading.Event()
         self._voice_mic_lock = threading.Lock()
         self._voice_stop = threading.Event()
+        self.listener_generation = 0
         self._wake_thread: threading.Thread | None = None
-        self._wake_restart_pending = False
         self._assistant_card: ctk.CTkToplevel | None = None
         self._assistant_heard_generation = 0
         self._editing_task_id: int | None = None
@@ -197,6 +208,7 @@ class StudyPlannerApp:
         self._note_targets: dict[str, tuple[str, int | None]] = {}
 
         database.initialize_database()
+        ash_assistant.initialize_audio()
         self.settings = database.get_settings()
         configured_base_url = self.settings.get(
             "openrouter_base_url", "https://openrouter.ai/api/v1"
@@ -216,20 +228,27 @@ class StudyPlannerApp:
         self._build_tasks_page()
         self._build_schedule_page()
         self._build_settings_page()
+        self.root.bind_all("<MouseWheel>", self._on_global_mousewheel)
+        self.root.after(0, self._refresh_openrouter_model_options)
         self.notifier = VoiceNotifier(
             on_event=self._on_reminder,
             on_alarm=self._show_alarm_popup,
         )
         self.notifier.start()
         self.navigate("Weekly Routine")
-        self.refresh_all()
+        self._refresh_dashboard(refresh_timeline=False)
+        self._reload_reminder_jobs()
+        self.root.update_idletasks()
         if database.get_tasks(include_done=False):
-            self.root.after(350, lambda: self.generate_schedule(automatic=True))
+            self.root.after_idle(
+                lambda: self.generate_schedule(automatic=True)
+            )
         self.root.after(60_000, self._refresh_clock)
         if self.ash_voice_enabled:
             self.root.after(0, self.start_voice_listener)
 
     def _build_shell(self) -> None:
+        self.page_background = self.root.cget("fg_color")
         self.root.grid_rowconfigure(0, weight=1)
         self.root.grid_columnconfigure(1, weight=1)
         self.sidebar = Sidebar(self.root, self.navigate)
@@ -305,7 +324,6 @@ class StudyPlannerApp:
     def _new_page(self, name: str) -> ctk.CTkFrame:
         page = ctk.CTkFrame(self.page_host, fg_color="transparent")
         page.grid(row=0, column=0, sticky="nsew")
-        page.grid_remove()
         self.pages[name] = page
         return page
 
@@ -314,18 +332,92 @@ class StudyPlannerApp:
             return
         if name not in self.pages:
             return
-        for page in self.pages.values():
-            page.grid_remove()
-        self.pages[name].grid()
+        self.pages[name].tkraise()
         self.sidebar.set_active(name)
         self.active_page = name
         self.page_title.configure(text=name)
+        if name in self._page_dirty:
+            self._refresh_page(name)
+
+    def _refresh_page(self, name: str) -> None:
         if name == "Weekly Routine":
             self._refresh_weekly_routine()
-        if name == "Add/Edit Schedule":
+        elif name == "Dashboard":
+            self._refresh_dashboard()
+        elif name == "Add/Edit Schedule":
             self._refresh_calendar()
-        if name == "All Tasks":
+            self._refresh_note_targets()
+            self._refresh_notes()
+        elif name == "All Tasks":
             self._refresh_classes()
+        elif name == "AI Study Schedule":
+            self._refresh_schedule()
+        self._page_dirty.discard(name)
+        self.root.update_idletasks()
+
+    def _mark_pages_dirty(self, *names: str) -> None:
+        self._page_dirty.update(names or PAGE_NAMES)
+
+    def _register_scrollable_frame(
+        self, page_name: str, scrollable: ctk.CTkScrollableFrame
+    ) -> None:
+        self._scrollable_frames.append((page_name, scrollable))
+
+    def _on_global_mousewheel(self, event: Any) -> str | None:
+        if self._closing:
+            return None
+        pointer_x = int(event.x_root)
+        pointer_y = int(event.y_root)
+        target = None
+        for page_name, scrollable in self._scrollable_frames:
+            if page_name != self.active_page:
+                continue
+            try:
+                if not scrollable.winfo_viewable():
+                    continue
+                left = scrollable.winfo_rootx()
+                top = scrollable.winfo_rooty()
+                right = left + scrollable.winfo_width()
+                bottom = top + scrollable.winfo_height()
+            except TclError:
+                continue
+            if left <= pointer_x < right and top <= pointer_y < bottom:
+                target = scrollable
+                break
+        if target is None:
+            return None
+
+        units = int(-1 * (event.delta / 120))
+        if units:
+            if self._wheel_target is target:
+                self._wheel_units += units
+            else:
+                self._wheel_target = target
+                self._wheel_units = units
+            if self._wheel_after_id is None:
+                self._wheel_after_id = self.root.after_idle(
+                    self._apply_pending_mousewheel
+                )
+        return "break"
+
+    def _apply_pending_mousewheel(self) -> None:
+        target = self._wheel_target
+        units = self._wheel_units
+        self._wheel_target = None
+        self._wheel_units = 0
+        self._wheel_after_id = None
+        if self._closing or target is None or not units:
+            return
+        if not any(
+            page_name == self.active_page and scrollable is target
+            for page_name, scrollable in self._scrollable_frames
+        ):
+            return
+        try:
+            if target.winfo_viewable():
+                target._parent_canvas.yview_scroll(units, "units")
+        except TclError:
+            LOGGER.debug("Scrollable frame closed before wheel update.", exc_info=True)
 
     def _build_weekly_routine_page(self) -> None:
         page = self._new_page("Weekly Routine")
@@ -369,11 +461,18 @@ class StudyPlannerApp:
         if self._closing or abs(width - self._weekly_grid_width) < 32:
             return
         self._weekly_grid_width = width
+        if self.active_page != "Weekly Routine":
+            self._page_dirty.add("Weekly Routine")
+            return
         if self._weekly_resize_after is not None:
             self.root.after_cancel(self._weekly_resize_after)
-        self._weekly_resize_after = self.root.after(
-            120, self._refresh_weekly_routine
+        self._weekly_resize_after = self.root.after_idle(
+            self._refresh_weekly_after_resize
         )
+
+    def _refresh_weekly_after_resize(self) -> None:
+        self._weekly_resize_after = None
+        self._refresh_weekly_routine()
 
     def _build_dashboard(self) -> None:
         page = self._new_page("Dashboard")
@@ -444,10 +543,11 @@ class StudyPlannerApp:
             command=lambda: self.navigate("Weekly Routine"),
         ).pack(side="right")
         self.dashboard_timeline = ctk.CTkScrollableFrame(
-            timeline, fg_color="transparent", height=250
+            timeline, fg_color=CARD_SURFACE, height=250
         )
         self.dashboard_timeline.grid(row=1, column=0, sticky="nsew", padx=12, pady=(0, 10))
         self.dashboard_timeline.grid_columnconfigure(0, weight=1)
+        self._register_scrollable_frame("Dashboard", self.dashboard_timeline)
 
     @staticmethod
     def _create_kpi(
@@ -471,10 +571,9 @@ class StudyPlannerApp:
         page = self._new_page("Add/Edit Schedule")
         page.grid_columnconfigure(0, weight=1)
         page.grid_rowconfigure(0, weight=1)
-        self._schedule_mousewheel_bound: set[str] = set()
         self.schedule_page_scroll = ctk.CTkScrollableFrame(
             page,
-            fg_color="transparent",
+            fg_color=self.page_background,
             scrollbar_button_color=("#94a3b8", "#64748b"),
             scrollbar_button_hover_color=("#64748b", "#94a3b8"),
         )
@@ -519,7 +618,7 @@ class StudyPlannerApp:
         )
         self.day_events_header.pack(anchor="w", padx=13, pady=(11, 3))
         self.day_events_list = ctk.CTkFrame(
-            self.day_events_card, fg_color="transparent"
+            self.day_events_card, fg_color=CARD_SURFACE
         )
         self.day_events_list.pack(fill="both", expand=True, padx=5, pady=(0, 7))
 
@@ -541,33 +640,12 @@ class StudyPlannerApp:
             font=ctk.CTkFont(size=14, weight="bold"),
         ).pack(anchor="w", padx=13, pady=(10, 2))
         self.notes_list = ctk.CTkFrame(
-            self.notes_list_card, fg_color="transparent"
+            self.notes_list_card, fg_color=("#F8FAFC", "#1E293B")
         )
         self.notes_list.pack(fill="both", expand=True, padx=5, pady=(0, 6))
-        self._bind_schedule_mousewheel(self.schedule_page_scroll)
-
-    def _bind_schedule_mousewheel(self, widget: Any) -> None:
-        widget_path = str(widget)
-        if widget_path not in self._schedule_mousewheel_bound:
-            widget.bind("<MouseWheel>", self._scroll_schedule_page, add="+")
-            widget.bind(
-                "<Destroy>",
-                lambda event: self._schedule_mousewheel_bound.discard(
-                    str(event.widget)
-                ),
-                add="+",
-            )
-            self._schedule_mousewheel_bound.add(widget_path)
-        for child in widget.winfo_children():
-            self._bind_schedule_mousewheel(child)
-
-    def _scroll_schedule_page(self, event: Any) -> str | None:
-        if self.active_page != "Add/Edit Schedule":
-            return None
-        self.schedule_page_scroll._parent_canvas.yview_scroll(
-            int(-1 * (event.delta / 120)), "units"
+        self._register_scrollable_frame(
+            "Add/Edit Schedule", self.schedule_page_scroll
         )
-        return "break"
 
     def _build_class_form(self, parent: ctk.CTkFrame) -> None:
         ctk.CTkLabel(
@@ -880,9 +958,12 @@ class StudyPlannerApp:
         self.all_tasks_search.bind(
             "<KeyRelease>", lambda _event: self._refresh_classes()
         )
-        self.class_list = ctk.CTkScrollableFrame(page, fg_color="transparent")
+        self.class_list = ctk.CTkScrollableFrame(
+            page, fg_color=self.page_background
+        )
         self.class_list.grid(row=2, column=0, sticky="nsew")
         self.class_list.grid_columnconfigure(0, weight=1)
+        self._register_scrollable_frame("All Tasks", self.class_list)
 
     def _build_schedule_page(self) -> None:
         page = self._new_page("AI Study Schedule")
@@ -899,6 +980,9 @@ class StudyPlannerApp:
         self.schedule_date = DateEntry(controls, date_pattern="yyyy-mm-dd", width=12)
         self.schedule_date.set_date(date.today())
         self.schedule_date.pack(side="left", padx=4)
+        self.schedule_date.bind(
+            "<<DateEntrySelected>>", lambda _event: self._refresh_schedule()
+        )
         ctk.CTkLabel(controls, text="Study hours", text_color=("gray40", "gray65")).pack(
             side="left", padx=(15, 6)
         )
@@ -917,17 +1001,24 @@ class StudyPlannerApp:
             controls, text="AI-assisted when configured · offline-ready", text_color=("gray45", "gray65")
         )
         self.schedule_status.pack(side="left", padx=5)
-        self.schedule_list = ctk.CTkScrollableFrame(page, fg_color="transparent")
+        self.schedule_list = ctk.CTkScrollableFrame(
+            page, fg_color=self.page_background
+        )
         self.schedule_list.grid(row=2, column=0, sticky="nsew")
         self.schedule_list.grid_columnconfigure(0, weight=1)
+        self._register_scrollable_frame("AI Study Schedule", self.schedule_list)
 
     def _build_settings_page(self) -> None:
         page = self._new_page("Settings")
         page.grid_rowconfigure(0, weight=1)
         page.grid_columnconfigure(0, weight=1)
-        settings_content = ctk.CTkScrollableFrame(page, fg_color="transparent")
+        settings_content = ctk.CTkScrollableFrame(
+            page, fg_color=self.page_background
+        )
         settings_content.grid(row=0, column=0, sticky="nsew")
         settings_content.grid_columnconfigure(0, weight=1)
+        self.settings_scroll = settings_content
+        self._register_scrollable_frame("Settings", settings_content)
         page = settings_content
         create_page_header(
             page, "Settings", "Tune reminders, your study window, and appearance."
@@ -1011,24 +1102,56 @@ class StudyPlannerApp:
 
         ai_settings = create_card(page)
         ai_settings.grid(row=3, column=0, sticky="ew", pady=(0, 10))
-        ctk.CTkLabel(
+        selected_provider = self.settings.get(
+            "ai_provider", ash_assistant.AI_PROVIDER_OPENROUTER
+        )
+        if selected_provider not in ash_assistant.AI_PROVIDER_OPTIONS:
+            selected_provider = ash_assistant.AI_PROVIDER_CUSTOM
+        self.ai_provider_heading = ctk.CTkLabel(
             ai_settings,
-            text="Ash Assistant · OpenRouter",
+            text=AI_PROVIDER_HEADINGS[selected_provider],
             font=ctk.CTkFont(size=16, weight="bold"),
-        ).grid(row=0, column=0, columnspan=2, sticky="w", padx=17, pady=(12, 6))
-        ctk.CTkLabel(ai_settings, text="API Base URL").grid(
+        )
+        self.ai_provider_heading.grid(
+            row=0, column=0, columnspan=2, sticky="w", padx=17, pady=(12, 6)
+        )
+        ctk.CTkLabel(ai_settings, text="AI Provider").grid(
             row=1, column=0, sticky="w", padx=17, pady=5
         )
-        self.openrouter_base_url_entry = ctk.CTkEntry(ai_settings, width=370)
-        self.openrouter_base_url_entry.insert(
-            0,
-            self.settings.get(
-                "openrouter_base_url", "https://openrouter.ai/api/v1"
-            ),
+        self.ai_provider_menu = ctk.CTkOptionMenu(
+            ai_settings,
+            values=list(ash_assistant.AI_PROVIDER_OPTIONS),
+            width=370,
+            command=self._on_ai_provider_changed,
         )
-        self.openrouter_base_url_entry.grid(row=1, column=1, sticky="w", padx=10, pady=5)
-        ctk.CTkLabel(ai_settings, text="API Key").grid(
+        self.ai_provider_menu.set(selected_provider)
+        self.ai_provider_menu.grid(row=1, column=1, sticky="w", padx=10, pady=5)
+
+        configured_base_url = self.settings.get(
+            "openrouter_base_url", "https://openrouter.ai/api/v1"
+        )
+        if selected_provider == ash_assistant.AI_PROVIDER_OPENROUTER:
+            try:
+                if (
+                    ash_assistant.normalize_api_base_url(configured_base_url)
+                    == "https://openrouter.ai/api/v1"
+                ):
+                    configured_base_url = "https://openrouter.ai"
+            except ValueError:
+                pass
+        elif (
+            selected_provider == ash_assistant.AI_PROVIDER_GOOGLE_GEMINI
+            and not ash_assistant.is_google_gemini_endpoint(configured_base_url)
+        ):
+            configured_base_url = ash_assistant.GOOGLE_GEMINI_BASE_URL
+        ctk.CTkLabel(ai_settings, text="API Base URL").grid(
             row=2, column=0, sticky="w", padx=17, pady=5
+        )
+        self.openrouter_base_url_entry = ctk.CTkEntry(ai_settings, width=370)
+        self.openrouter_base_url_entry.insert(0, configured_base_url)
+        self.openrouter_base_url_entry.grid(row=2, column=1, sticky="w", padx=10, pady=5)
+        ctk.CTkLabel(ai_settings, text="API Key").grid(
+            row=3, column=0, sticky="w", padx=17, pady=5
         )
         self.openrouter_api_key_entry = ctk.CTkEntry(
             ai_settings, width=370, show="*"
@@ -1038,10 +1161,10 @@ class StudyPlannerApp:
             if saved_api_key:
                 self.openrouter_api_key_entry.insert(0, saved_api_key)
         except RuntimeError as exc:
-            LOGGER.warning("OpenRouter credential storage is unavailable: %s", exc)
-        self.openrouter_api_key_entry.grid(row=2, column=1, sticky="w", padx=10, pady=5)
+            LOGGER.warning("AI API credential storage is unavailable: %s", exc)
+        self.openrouter_api_key_entry.grid(row=3, column=1, sticky="w", padx=10, pady=5)
         ctk.CTkLabel(ai_settings, text="Whisper STT Key (Groq - Optional)").grid(
-            row=3, column=0, sticky="w", padx=17, pady=5
+            row=4, column=0, sticky="w", padx=17, pady=5
         )
         self.groq_stt_key_entry = ctk.CTkEntry(
             ai_settings, width=370, show="*"
@@ -1052,22 +1175,89 @@ class StudyPlannerApp:
                 self.groq_stt_key_entry.insert(0, saved_groq_stt_key)
         except RuntimeError as exc:
             LOGGER.warning("Groq STT credential storage is unavailable: %s", exc)
-        self.groq_stt_key_entry.grid(row=3, column=1, sticky="w", padx=10, pady=5)
+        self.groq_stt_key_entry.grid(row=4, column=1, sticky="w", padx=10, pady=5)
         ctk.CTkLabel(ai_settings, text="Model Name").grid(
-            row=4, column=0, sticky="w", padx=17, pady=5
+            row=5, column=0, sticky="w", padx=17, pady=5
         )
+        saved_model = self.settings.get(
+            "openrouter_model", ash_assistant.DEFAULT_OPENROUTER_MODEL
+        )
+        if selected_provider == ash_assistant.AI_PROVIDER_GOOGLE_GEMINI:
+            default_model = ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL
+            model_options = list(ash_assistant.GOOGLE_GEMINI_MODELS)
+        else:
+            default_model = ash_assistant.DEFAULT_OPENROUTER_MODEL
+            model_options = [ash_assistant.DEFAULT_OPENROUTER_MODEL]
+        selected_model = saved_model or default_model
+        if (
+            selected_provider == ash_assistant.AI_PROVIDER_GOOGLE_GEMINI
+            and (
+                selected_model == ash_assistant.DEFAULT_OPENROUTER_MODEL
+                or selected_model.endswith(":free")
+            )
+        ):
+            selected_model = default_model
+        if selected_model not in model_options:
+            model_options.append(selected_model)
         self.openrouter_model_menu = ctk.CTkComboBox(
             ai_settings,
-            values=list(ash_assistant.FREE_MODELS),
+            values=model_options,
+            width=370,
+        )
+        self.openrouter_model_menu.set(selected_model)
+        self.openrouter_model_menu.grid(row=5, column=1, sticky="w", padx=10, pady=5)
+        ctk.CTkLabel(ai_settings, text="Female Voice").grid(
+            row=6, column=0, sticky="w", padx=17, pady=5
+        )
+        selected_voice = self.settings.get(
+            "assistant_voice",
+            ash_assistant.DEFAULT_ASSISTANT_VOICE,
+        )
+        voice_label = ash_assistant.ASSISTANT_VOICE_LABELS.get(
+            selected_voice,
+            ash_assistant.ASSISTANT_VOICE_LABELS[
+                ash_assistant.DEFAULT_ASSISTANT_VOICE
+            ],
+        )
+        self.assistant_voice_menu = ctk.CTkComboBox(
+            ai_settings,
+            values=list(ash_assistant.ASSISTANT_VOICE_OPTIONS),
             width=370,
             state="readonly",
         )
-        self.openrouter_model_menu.set(
-            self.settings.get(
-                "openrouter_model", ash_assistant.FREE_MODELS[0]
-            )
+        self.assistant_voice_menu.set(voice_label)
+        self.assistant_voice_menu.grid(
+            row=6, column=1, sticky="w", padx=10, pady=5
         )
-        self.openrouter_model_menu.grid(row=4, column=1, sticky="w", padx=10, pady=5)
+        ctk.CTkLabel(ai_settings, text="ElevenLabs API Key (Optional)").grid(
+            row=7, column=0, sticky="w", padx=17, pady=5
+        )
+        self.elevenlabs_api_key_entry = ctk.CTkEntry(
+            ai_settings, width=370, show="*"
+        )
+        try:
+            saved_elevenlabs_key = ash_assistant.get_elevenlabs_api_key()
+            if saved_elevenlabs_key:
+                self.elevenlabs_api_key_entry.insert(0, saved_elevenlabs_key)
+        except RuntimeError as exc:
+            LOGGER.warning("ElevenLabs credential storage is unavailable: %s", exc)
+        self.elevenlabs_api_key_entry.grid(
+            row=7, column=1, sticky="w", padx=10, pady=5
+        )
+        ctk.CTkLabel(ai_settings, text="ElevenLabs Voice ID").grid(
+            row=8, column=0, sticky="w", padx=17, pady=5
+        )
+        self.elevenlabs_voice_id_entry = ctk.CTkEntry(ai_settings, width=370)
+        self.elevenlabs_voice_id_entry.insert(
+            0,
+            self.settings.get(
+                "elevenlabs_voice_id",
+                ash_assistant.DEFAULT_ELEVENLABS_VOICE_ID,
+            ),
+        )
+        self.elevenlabs_voice_id_entry.grid(
+            row=8, column=1, sticky="w", padx=10, pady=5
+        )
         self.direct_conversation_checkbox = ctk.CTkCheckBox(
             ai_settings,
             text="Direct Mode (No Wake-Word Required)",
@@ -1078,13 +1268,13 @@ class StudyPlannerApp:
         else:
             self.direct_conversation_checkbox.deselect()
         self.direct_conversation_checkbox.grid(
-            row=5, column=0, columnspan=2, sticky="w", padx=17, pady=5
+            row=9, column=0, columnspan=2, sticky="w", padx=17, pady=5
         )
         ctk.CTkLabel(
             ai_settings,
-            text="API keys are stored in your system credential manager, not in SQLite.",
+            text="API keys use your system credential manager; the voice ID is saved in settings.",
             text_color=("gray48", "gray62"),
-        ).grid(row=6, column=0, columnspan=2, sticky="w", padx=17, pady=(4, 12))
+        ).grid(row=10, column=0, columnspan=2, sticky="w", padx=17, pady=(4, 12))
 
         ctk.CTkButton(page, text="Save settings", command=self.save_settings).grid(
             row=4, column=0, sticky="w", pady=5
@@ -1103,6 +1293,34 @@ class StudyPlannerApp:
     def _use_builtin_alarm(self) -> None:
         self.alarm_sound_path = ""
         self.alarm_sound_label.configure(text="Built-in alarm")
+
+    def _on_ai_provider_changed(self, provider: str) -> None:
+        self.ai_provider_heading.configure(
+            text=AI_PROVIDER_HEADINGS.get(
+                provider, AI_PROVIDER_HEADINGS[ash_assistant.AI_PROVIDER_CUSTOM]
+            )
+        )
+        if provider == ash_assistant.AI_PROVIDER_GOOGLE_GEMINI:
+            self.openrouter_base_url_entry.delete(0, "end")
+            self.openrouter_base_url_entry.insert(
+                0, ash_assistant.GOOGLE_GEMINI_BASE_URL
+            )
+            self.openrouter_model_menu.configure(
+                values=list(ash_assistant.GOOGLE_GEMINI_MODELS)
+            )
+            self.openrouter_model_menu.set(
+                ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL
+            )
+        elif provider == ash_assistant.AI_PROVIDER_OPENROUTER:
+            self.openrouter_base_url_entry.delete(0, "end")
+            self.openrouter_base_url_entry.insert(0, "https://openrouter.ai")
+            self.openrouter_model_menu.configure(
+                values=[ash_assistant.DEFAULT_OPENROUTER_MODEL]
+            )
+            self.openrouter_model_menu.set(
+                ash_assistant.DEFAULT_OPENROUTER_MODEL
+            )
+            self.root.after(0, self._refresh_openrouter_model_options)
 
     def open_task_modal(
         self,
@@ -1506,7 +1724,9 @@ class StudyPlannerApp:
         end_time: str = "10:20",
     ) -> None:
         self._edit_return_page = (
-            self.active_page if self.active_page == "All Tasks" else None
+            self.active_page
+            if self.active_page in {"All Tasks", "Weekly Routine"}
+            else None
         )
         self.navigate("Add/Edit Schedule")
         if item is None:
@@ -1628,9 +1848,6 @@ class StudyPlannerApp:
             self.class_save_button.configure(text="Update Task")
             self.class_cancel_button.pack(side="right", padx=4)
             return
-        if item.get("is_fixed_class"):
-            self._show_error("Fixed university classes cannot be edited.")
-            return
         self._class_edit_id = int(item["id"])
         self._schedule_edit_day = None
         self.class_course.delete(0, "end")
@@ -1717,7 +1934,9 @@ class StudyPlannerApp:
                 task_id=target_id if target_type == "task" else None,
             )
             self.note_entry.delete(0, "end")
+            self._mark_pages_dirty("Add/Edit Schedule")
             self._refresh_notes()
+            self._page_dirty.discard("Add/Edit Schedule")
         except ValueError as exc:
             self._show_error(str(exc))
         except Exception:
@@ -1729,7 +1948,9 @@ class StudyPlannerApp:
             database.set_class_note_done(
                 int(note["id"]), not bool(note.get("is_done"))
             )
+            self._mark_pages_dirty("Add/Edit Schedule")
             self._refresh_notes()
+            self._page_dirty.discard("Add/Edit Schedule")
         except Exception:
             LOGGER.exception("Could not update note status.")
             self._show_error("Could not update note status.")
@@ -1739,7 +1960,9 @@ class StudyPlannerApp:
             return
         try:
             database.delete_class_note(note_id)
+            self._mark_pages_dirty("Add/Edit Schedule")
             self._refresh_notes()
+            self._page_dirty.discard("Add/Edit Schedule")
         except Exception:
             LOGGER.exception("Could not delete note.")
             self._show_error("Could not delete note.")
@@ -1750,7 +1973,6 @@ class StudyPlannerApp:
         try:
             database.convert_note_to_task(int(note["id"]), category)
             self.refresh_all()
-            self._refresh_notes()
             self._auto_recalculate()
         except Exception as exc:
             LOGGER.exception("Could not convert class note.")
@@ -1821,8 +2043,6 @@ class StudyPlannerApp:
             except Exception:
                 LOGGER.debug("Calendar category styling unavailable for %s.", category)
         self._refresh_day_events()
-        self._refresh_classes()
-        self._refresh_notes()
 
     def _refresh_weekly_routine(self) -> None:
         if not hasattr(self, "weekly_grid"):
@@ -1851,7 +2071,14 @@ class StudyPlannerApp:
                     {
                         **item,
                         "record_type": "schedule",
-                        "title": item.get("title") or "Study block",
+                        "title": (
+                            item.get("title")
+                            or item.get("class_course")
+                            or "Study block"
+                        ),
+                        "teacher": item.get("teacher") or item.get("task_teacher"),
+                        "course": item.get("task_course"),
+                        "description": item.get("task_description") or "",
                         "start": start,
                         "end": end,
                     }
@@ -1995,10 +2222,9 @@ class StudyPlannerApp:
                 for event_index, positioned_event in enumerate(group["items"]):
                     event = positioned_event["event"]
                     is_fixed = bool(event.get("is_fixed_class"))
-                    is_schedule = event["record_type"] == "schedule"
                     display_width = max(
                         42,
-                        column_width * span - (24 if not is_fixed else 14),
+                        column_width * span - 24,
                     )
                     subtitle_parts = [
                         str(value)
@@ -2008,25 +2234,29 @@ class StudyPlannerApp:
                             "Fixed" if is_fixed else "",
                             "All day / Flexible" if event.get("all_day") else "",
                             event.get("description"),
-                            (
-                                f"{database.format_time_12h(event['start'])} – "
-                                f"{database.format_time_12h(event['end'])}"
-                            )
-                            if positioned_event["show_time"]
-                            else "",
                         )
                         if value
                     ]
                     subtitle = " · ".join(subtitle_parts) or str(
                         event.get("event_type", "Class").title()
                     )
-                    subtitle = self._truncate_routine_subtitle(
-                        subtitle, max(12, int(display_width / 5.5))
-                    )
+                    if positioned_event["show_time"]:
+                        time_text = (
+                            f"{database.format_time_12h(event['start'])} – "
+                            f"{database.format_time_12h(event['end'])}"
+                        )
+                        subtitle = (
+                            f"{self._truncate_routine_subtitle(subtitle, max(12, int(display_width / 5.5)))}"
+                            f"\n{time_text}"
+                        )
+                    else:
+                        subtitle = self._truncate_routine_subtitle(
+                            subtitle, max(12, int(display_width / 5.5))
+                        )
                     tile = ctk.CTkFrame(
                         container,
                         corner_radius=10,
-                        fg_color=("#F8FAFC", "#1E293B"),
+                        fg_color=CARD_SURFACE,
                         border_width=1,
                         border_color=accent,
                     )
@@ -2051,33 +2281,69 @@ class StudyPlannerApp:
                         font=ctk.CTkFont(size=11, weight="bold"),
                     )
                     title_label.grid(
-                        row=0, column=0, sticky="ew", padx=6, pady=(3, 0)
+                        row=0, column=0, sticky="ew", padx=(6, 26), pady=(3, 0)
                     )
                     subtitle_label = ctk.CTkLabel(
                         tile,
                         text=subtitle,
                         anchor="w",
+                        wraplength=max(84, int(display_width) - 32),
                         text_color=("gray45", "gray65"),
                         font=ctk.CTkFont(size=10),
                     )
                     subtitle_label.grid(
-                        row=1, column=0, sticky="ew", padx=6, pady=(0, 3)
+                        row=1, column=0, sticky="ew", padx=(6, 26), pady=(0, 3)
                     )
-                    for clickable in (tile, title_label, subtitle_label):
-                        clickable.bind("<Button-1>", open_event)
-                    if not is_fixed:
-                        ctk.CTkButton(
-                            tile,
-                            text="×",
-                            width=22,
-                            height=20,
-                            fg_color="#a83c46",
-                            hover_color="#812c34",
-                            command=(
-                                lambda selected=event, selected_schedule=is_schedule:
-                                self._delete_routine_event(selected, selected_schedule)
-                            ),
-                        ).grid(row=0, column=1, sticky="ne", padx=3, pady=2)
+
+                    def set_tile_hover(
+                        active: bool,
+                        selected_tile: Any = tile,
+                        selected_accent: str = accent,
+                    ) -> None:
+                        selected_tile.configure(
+                            fg_color=("#EEF5FF", "#27384F")
+                            if active
+                            else ("#F8FAFC", "#1E293B"),
+                            border_color=("#7DADE3", "#7DADE3")
+                            if active
+                            else selected_accent,
+                        )
+
+                    def bind_routine_click(widget: Any) -> None:
+                        if isinstance(widget, ctk.CTkButton):
+                            return
+                        widget.configure(cursor="hand2")
+                        widget.bind("<Button-1>", open_event)
+                        widget.bind(
+                            "<Enter>",
+                            lambda _event, hover=set_tile_hover: hover(True),
+                        )
+                        widget.bind(
+                            "<Leave>",
+                            lambda _event, hover=set_tile_hover: hover(False),
+                        )
+                        for child in widget.winfo_children():
+                            bind_routine_click(child)
+
+                    bind_routine_click(tile)
+
+                    delete_button = ctk.CTkButton(
+                        tile,
+                        text="×",
+                        width=18,
+                        height=18,
+                        corner_radius=9,
+                        fg_color="#a83c46",
+                        hover_color="#812c34",
+                        cursor="hand2",
+                        command=lambda selected=event: self._delete_routine_event(
+                            selected
+                        ),
+                    )
+                    delete_button.place(
+                        relx=1.0, rely=0.0, anchor="ne", x=-4, y=4
+                    )
+                    delete_button.lift()
 
             for column_index, column in enumerate(columns):
                 if column_index in occupied:
@@ -2090,7 +2356,7 @@ class StudyPlannerApp:
                     text="+",
                     height=28,
                     corner_radius=8,
-                    fg_color=("#F8FAFC", "#1E293B"),
+                    fg_color=CARD_SURFACE,
                     hover_color=("#e8f1ff", "#29394f"),
                     border_width=1,
                     border_color=("#e3e8ef", "#334155"),
@@ -2107,6 +2373,8 @@ class StudyPlannerApp:
                 )
 
         self._weekly_grid_width = self.weekly_grid.winfo_width()
+        self._page_dirty.discard("Weekly Routine")
+        self.root.update_idletasks()
 
     @staticmethod
     def _routine_event_position(
@@ -2187,25 +2455,25 @@ class StudyPlannerApp:
         return clock.hour * 60 + clock.minute
 
     def _open_routine_event(self, event: dict[str, Any], day: date) -> None:
-        if event["record_type"] == "class":
-            self._edit_class(event)
-            return
-        self.navigate("AI Study Schedule")
-        self.schedule_date.set_date(day)
-        self._refresh_schedule()
+        self._edit_class(event, day)
 
-    def _delete_routine_event(self, event: dict[str, Any], is_schedule: bool) -> None:
-        if is_schedule:
-            if not self._confirm("Remove this scheduled study block?"):
-                return
-            try:
-                database.delete_schedule(int(event["id"]))
-                self.refresh_all()
-            except Exception:
-                LOGGER.exception("Could not remove scheduled study block.")
-                self._show_error("Could not remove the study block.")
+    def _delete_routine_event(self, event: dict[str, Any]) -> None:
+        title = str(event.get("title") or event.get("course") or "scheduled item")
+        if not self._confirm(f"Delete {title} from routine?"):
             return
-        self._delete_class(int(event["id"]))
+        try:
+            if event["record_type"] == "class":
+                database.delete_weekly_class(int(event["id"]))
+            elif event.get("task_id") is not None:
+                database.delete_task(int(event["task_id"]))
+            else:
+                database.delete_schedule(int(event["id"]))
+            self.refresh_all()
+        except ValueError as exc:
+            self._show_error(str(exc))
+        except Exception:
+            LOGGER.exception("Could not delete routine item.")
+            self._show_error("Could not delete routine item.")
 
     def _refresh_day_events(self) -> None:
         if not hasattr(self, "day_events_list"):
@@ -2220,9 +2488,13 @@ class StudyPlannerApp:
             ctk.CTkLabel(
                 self.day_events_list, text="Nothing scheduled for this date.",
                 text_color=("gray45", "gray65"),
+                fg_color=CARD_SURFACE,
             ).pack(anchor="w", padx=7, pady=8)
         for event in events:
-            row = ctk.CTkFrame(self.day_events_list, fg_color="transparent")
+            row = ctk.CTkFrame(
+                self.day_events_list,
+                fg_color=CARD_SURFACE,
+            )
             row.pack(fill="x", padx=4, pady=3)
             category = event.get("category", "Study")
             create_badge(row, category, category).pack(side="left", padx=(0, 8))
@@ -2231,19 +2503,66 @@ class StudyPlannerApp:
                 create_badge(row, f"Due: {due_date}", "Assignment").pack(
                     side="left", padx=(0, 8)
                 )
-            details = ctk.CTkFrame(row, fg_color="transparent")
+            details = ctk.CTkFrame(
+                row,
+                fg_color=("#F8FAFC", "#1E293B"),
+            )
             details.pack(side="left", fill="x", expand=True)
             ctk.CTkLabel(
                 details, text=event["title"], anchor="w",
                 font=ctk.CTkFont(size=12, weight="bold"),
+                fg_color=CARD_SURFACE,
             ).pack(anchor="w")
             summary = " · ".join(value for value in (event["time"], event["detail"]) if value)
             if summary:
                 ctk.CTkLabel(
                     details, text=summary, anchor="w",
                     text_color=("gray45", "gray65"), font=ctk.CTkFont(size=10),
+                    fg_color=CARD_SURFACE,
                 ).pack(anchor="w")
-        self._bind_schedule_mousewheel(self.schedule_page_scroll)
+    def _refresh_note_targets(
+        self,
+        all_classes: list[dict[str, Any]] | None = None,
+        tasks: list[dict[str, Any]] | None = None,
+    ) -> None:
+        if not hasattr(self, "note_class"):
+            return
+        if all_classes is None:
+            all_classes = database.get_weekly_classes(enabled_only=False)
+        if tasks is None:
+            tasks = database.get_tasks(include_done=True)
+        target_labels: list[str] = []
+        self._note_targets = {}
+        for item in all_classes:
+            recurrence = item.get("recurrence", "Every Week")
+            if item.get("event_date"):
+                period = item["event_date"]
+            elif recurrence == "Daily":
+                period = "Daily"
+            elif recurrence == "Custom Days":
+                period = ", ".join(
+                    database.DAY_NAMES[int(value)][:3]
+                    for value in (item.get("weekdays") or "").split(",")
+                    if value
+                )
+            else:
+                period = database.DAY_NAMES[item["weekday"]][:3]
+            label = f"{item['course']} · {period}"
+            if label in self._note_targets:
+                label = f"{label} · {item['id']}"
+            target_labels.append(label)
+            self._note_targets[label] = ("class", int(item["id"]))
+        for task in tasks:
+            period = task.get("deadline") or "Flexible"
+            label = f"{task['title']} · {period}"
+            if label in self._note_targets:
+                label = f"{label} · {task['id']}"
+            target_labels.append(label)
+            self._note_targets[label] = ("task", int(task["id"]))
+        values = ["General"] + target_labels
+        self.note_class.configure(values=values)
+        if self.note_class.get() not in values:
+            self.note_class.set("General")
 
     def _refresh_classes(self) -> None:
         if not hasattr(self, "class_list"):
@@ -2253,39 +2572,7 @@ class StudyPlannerApp:
         all_classes = database.get_weekly_classes(enabled_only=False)
         tasks = database.get_tasks(include_done=True)
         schedules = database.get_schedules()
-        if hasattr(self, "note_class"):
-            target_labels: list[str] = []
-            self._note_targets = {}
-            for item in all_classes:
-                recurrence = item.get("recurrence", "Every Week")
-                if item.get("event_date"):
-                    period = item["event_date"]
-                elif recurrence == "Daily":
-                    period = "Daily"
-                elif recurrence == "Custom Days":
-                    period = ", ".join(
-                        database.DAY_NAMES[int(value)][:3]
-                        for value in (item.get("weekdays") or "").split(",")
-                        if value
-                    )
-                else:
-                    period = database.DAY_NAMES[item["weekday"]][:3]
-                label = f"{item['course']} · {period}"
-                if label in self._note_targets:
-                    label = f"{label} · {item['id']}"
-                target_labels.append(label)
-                self._note_targets[label] = ("class", int(item["id"]))
-            for task in tasks:
-                period = task.get("deadline") or "Flexible"
-                label = f"{task['title']} · {period}"
-                if label in self._note_targets:
-                    label = f"{label} · {task['id']}"
-                target_labels.append(label)
-                self._note_targets[label] = ("task", int(task["id"]))
-            values = ["General"] + target_labels
-            self.note_class.configure(values=values)
-            if self.note_class.get() not in values:
-                self.note_class.set("General")
+        self._refresh_note_targets(all_classes, tasks)
 
         class_items = [
             {**item, "record_type": "class", "title": item["course"]}
@@ -2367,6 +2654,7 @@ class StudyPlannerApp:
                 self.class_list,
                 text="No saved items match this filter.",
                 text_color=("gray45", "gray65"),
+                fg_color=self.page_background,
             ).pack(anchor="w", padx=12, pady=16)
 
         def display_time(value: str) -> str:
@@ -2378,7 +2666,7 @@ class StudyPlannerApp:
             row = create_card(self.class_list)
             row.pack(fill="x", padx=3, pady=4)
             row.grid_columnconfigure(0, weight=1)
-            main = ctk.CTkFrame(row, fg_color="transparent")
+            main = ctk.CTkFrame(row, fg_color=CARD_SURFACE)
             main.grid(row=0, column=0, sticky="ew", padx=(11, 5), pady=8)
             main.grid_columnconfigure(0, weight=1)
             category = category_for(item)
@@ -2433,7 +2721,7 @@ class StudyPlannerApp:
                         f"{display_time(item['end_time'])}"
                     )
 
-            title_row = ctk.CTkFrame(main, fg_color="transparent")
+            title_row = ctk.CTkFrame(main, fg_color=CARD_SURFACE)
             title_row.grid(row=0, column=0, sticky="ew")
             title_row.grid_columnconfigure(0, weight=1)
             ctk.CTkLabel(
@@ -2441,6 +2729,7 @@ class StudyPlannerApp:
                 text=title_text,
                 anchor="w",
                 font=ctk.CTkFont(size=13, weight="bold", overstrike=item.get("status") == "Done"),
+                fg_color=CARD_SURFACE,
             ).grid(row=0, column=0, sticky="w")
             create_badge(title_row, category, category).grid(row=0, column=1, padx=4)
             if item.get("is_fixed_class"):
@@ -2470,7 +2759,7 @@ class StudyPlannerApp:
                     title_row, item.get("priority", "Medium")
                 )
             status_badge.grid(row=0, column=2, padx=4)
-            date_row = ctk.CTkFrame(main, fg_color="transparent")
+            date_row = ctk.CTkFrame(main, fg_color=CARD_SURFACE)
             date_row.grid(row=1, column=0, sticky="w", pady=(3, 0))
             if (
                 item["record_type"] == "task"
@@ -2488,6 +2777,7 @@ class StudyPlannerApp:
                         anchor="w",
                         text_color=("gray45", "gray65"),
                         font=ctk.CTkFont(size=11),
+                        fg_color=CARD_SURFACE,
                     ).pack(side="left")
             else:
                 ctk.CTkLabel(
@@ -2496,6 +2786,7 @@ class StudyPlannerApp:
                     anchor="w",
                     text_color=("gray45", "gray65"),
                     font=ctk.CTkFont(size=11),
+                    fg_color=CARD_SURFACE,
                 ).pack(side="left")
             detail_values = [
                 str(item.get("teacher") or ""),
@@ -2517,6 +2808,7 @@ class StudyPlannerApp:
                     anchor="w",
                     text_color=("gray48", "gray62"),
                     font=ctk.CTkFont(size=10),
+                    fg_color=CARD_SURFACE,
                 ).grid(row=2, column=0, sticky="w", pady=(2, 0))
 
             if item["record_type"] == "task":
@@ -2528,7 +2820,7 @@ class StudyPlannerApp:
             else:
                 edit_command = lambda selected=item: self._edit_class(selected)
                 delete_command = lambda identifier=item["id"]: self._delete_class(identifier)
-            actions = ctk.CTkFrame(row, fg_color="transparent")
+            actions = ctk.CTkFrame(row, fg_color=CARD_SURFACE)
             actions.grid(row=0, column=1, rowspan=3, sticky="e", padx=10, pady=7)
             if item["record_type"] == "task":
                 ctk.CTkButton(
@@ -2570,6 +2862,7 @@ class StudyPlannerApp:
                 command=delete_command,
                 state="disabled" if item.get("is_fixed_class") else "normal",
             ).pack(side="left", padx=3)
+        self._page_dirty.discard("All Tasks")
 
     def _set_class_filter(self, value: str) -> None:
         if value not in (
@@ -2590,9 +2883,13 @@ class StudyPlannerApp:
                 self.notes_list,
                 text="Notes and checklist items can attach to any scheduled item.",
                 text_color=("gray45", "gray65"),
+                fg_color=CARD_SURFACE,
             ).pack(anchor="w", padx=7, pady=7)
         for note in notes:
-            row = ctk.CTkFrame(self.notes_list, fg_color="transparent")
+            row = ctk.CTkFrame(
+                self.notes_list,
+                fg_color=CARD_SURFACE,
+            )
             row.pack(fill="x", padx=4, pady=3)
             description = f"{note.get('course') or 'General'} · {note['note']}"
             ctk.CTkLabel(
@@ -2601,6 +2898,7 @@ class StudyPlannerApp:
                 anchor="w",
                 wraplength=300,
                 text_color=("gray55", "gray65") if note.get("is_done") else None,
+                fg_color=CARD_SURFACE,
             ).pack(
                 side="left", fill="x", expand=True, padx=5
             )
@@ -2637,10 +2935,11 @@ class StudyPlannerApp:
                 ).pack(side="right", padx=3)
             else:
                 ctk.CTkLabel(
-                    row, text="Added", text_color=("#378259", "#78c49a")
+                    row,
+                    text="Added",
+                    text_color=("#378259", "#78c49a"),
+                    fg_color=CARD_SURFACE,
                 ).pack(side="right", padx=8)
-        self._bind_schedule_mousewheel(self.schedule_page_scroll)
-
     def generate_schedule(self, automatic: bool = False) -> None:
         try:
             plan_day = self.schedule_date.get_date()
@@ -2713,13 +3012,7 @@ class StudyPlannerApp:
                 plan = future.result()
                 description = f"{len(plan)} focused block(s) planned."
                 self.schedule_status.configure(text=description)
-                self._refresh_schedule()
-                self._refresh_classes()
-                self._refresh_dashboard()
-                if self.active_page == "Add/Edit Schedule":
-                    self._refresh_day_events()
-                self._refresh_weekly_routine()
-                self._reload_reminder_jobs()
+                self.refresh_all()
             except Exception as exc:
                 LOGGER.exception("Schedule generation failed.")
                 self.schedule_status.configure(text="Could not create schedule.")
@@ -2740,6 +3033,7 @@ class StudyPlannerApp:
                 self.schedule_list,
                 text="No study blocks yet. Generate a plan to work around your classes.",
                 text_color=("gray45", "gray65"),
+                fg_color=self.page_background,
             ).pack(anchor="w", padx=10, pady=20)
         for index, item in enumerate(items):
             card = create_card(self.schedule_list)
@@ -2785,6 +3079,7 @@ class StudyPlannerApp:
                 card, text=f"{duration} min · conflict-aware plan",
                 text_color=("gray45", "gray65"), anchor="w",
             ).grid(row=1, column=0, columnspan=8, padx=13, pady=(0, 8), sticky="w")
+        self._page_dirty.discard("AI Study Schedule")
 
     def _save_schedule_time(self, item: dict[str, Any], start_text: str, end_text: str) -> None:
         try:
@@ -2815,11 +3110,7 @@ class StudyPlannerApp:
                 if start < other_end and end > other_start:
                     raise ValueError(f"This time overlaps {other['title']}.")
             database.update_schedule(int(item["id"]), start.isoformat(), end.isoformat())
-            self._refresh_schedule()
-            self._refresh_classes()
-            self._refresh_dashboard()
-            self._refresh_weekly_routine()
-            self._reload_reminder_jobs()
+            self.refresh_all()
         except ValueError as exc:
             self._show_error(str(exc))
         except Exception:
@@ -2867,11 +3158,7 @@ class StudyPlannerApp:
                 )
                 cursor = end
             database.replace_schedule_for_day(day, rebuilt, preserve_manual=False)
-            self._refresh_schedule()
-            self._refresh_classes()
-            self._refresh_dashboard()
-            self._refresh_weekly_routine()
-            self._reload_reminder_jobs()
+            self.refresh_all()
         except Exception:
             LOGGER.exception("Could not reorder schedule blocks.")
             self._show_error("Could not reorder schedule blocks.")
@@ -2903,33 +3190,100 @@ class StudyPlannerApp:
             values["display_name"] = self.display_name_entry.get().strip()
             values["appearance"] = self.theme_menu.get()
             values["alarm_sound_path"] = self.alarm_sound_path
+            provider = self.ai_provider_menu.get().strip()
+            if provider not in ash_assistant.AI_PROVIDER_OPTIONS:
+                raise ValueError("Choose Google Gemini, OpenRouter, or Custom.")
             base_url = ash_assistant.normalize_api_base_url(
                 self.openrouter_base_url_entry.get()
             )
             if not base_url.startswith("https://"):
-                raise ValueError("OpenRouter API Base URL must start with https://.")
+                raise ValueError("API Base URL must start with https://.")
             model = self.openrouter_model_menu.get().strip()
-            if model not in ash_assistant.FREE_MODELS:
-                raise ValueError("Choose one of the listed OpenRouter free models.")
+            if not model:
+                raise ValueError("Enter a model name.")
+            values["ai_provider"] = provider
             values["openrouter_base_url"] = base_url.rstrip("/")
             values["openrouter_model"] = model
+            voice_label = self.assistant_voice_menu.get()
+            if voice_label not in ash_assistant.ASSISTANT_VOICE_OPTIONS:
+                raise ValueError("Choose one of the listed assistant voices.")
+            values["assistant_voice"] = ash_assistant.ASSISTANT_VOICE_OPTIONS[
+                voice_label
+            ]
+            values["elevenlabs_voice_id"] = (
+                self.elevenlabs_voice_id_entry.get().strip()
+                or ash_assistant.DEFAULT_ELEVENLABS_VOICE_ID
+            )
             values["ash_direct_conversation_enabled"] = int(
                 self.direct_conversation_checkbox.get()
             )
             ash_assistant.save_api_key(self.openrouter_api_key_entry.get())
             ash_assistant.save_groq_stt_key(self.groq_stt_key_entry.get())
+            ash_assistant.save_elevenlabs_api_key(
+                self.elevenlabs_api_key_entry.get()
+            )
             database.set_settings(values)
             self.settings = database.get_settings()
-            if self.ash_voice_enabled:
-                self._restart_voice_listener()
             if not self._reload_reminder_jobs():
                 return
+            self.root.after(0, self._refresh_openrouter_model_options)
             self._show_info("Settings saved.")
         except ValueError as exc:
             self._show_error(str(exc))
         except Exception:
             LOGGER.exception("Could not save settings.")
             self._show_error("Settings could not be saved.")
+
+    def _refresh_openrouter_model_options(self) -> None:
+        if self._closing:
+            return
+        try:
+            base_url = ash_assistant.normalize_api_base_url(
+                self.openrouter_base_url_entry.get()
+            )
+        except ValueError:
+            return
+        if "openrouter.ai" not in base_url.casefold():
+            return
+        api_key = self.openrouter_api_key_entry.get().strip()
+        if not api_key:
+            try:
+                api_key = ash_assistant.get_api_key()
+            except RuntimeError as exc:
+                LOGGER.debug("OpenRouter model discovery skipped: %s", exc)
+                return
+        if not api_key:
+            return
+        future = self.executor.submit(
+            ash_assistant.get_live_openrouter_free_models,
+            base_url,
+            api_key,
+        )
+        future.add_done_callback(self._openrouter_models_loaded)
+
+    def _openrouter_models_loaded(self, future: Any) -> None:
+        try:
+            models = future.result()
+        except Exception:
+            LOGGER.warning("Could not load live OpenRouter models.", exc_info=True)
+            return
+        if not models or self._closing:
+            return
+        values = list(
+            dict.fromkeys(
+                (ash_assistant.DEFAULT_OPENROUTER_MODEL, *models)
+            )
+        )
+
+        def apply_models() -> None:
+            if self._closing:
+                return
+            current_model = self.openrouter_model_menu.get().strip()
+            if current_model and current_model not in values:
+                values.append(current_model)
+            self.openrouter_model_menu.configure(values=values)
+
+        self._run_on_ui_thread(apply_models)
 
     def _toggle_ash_voice(self) -> None:
         enabled = not self.ash_voice_enabled
@@ -2962,6 +3316,7 @@ class StudyPlannerApp:
             )
 
     def _stop_voice_listener(self) -> None:
+        self.listener_generation += 1
         self._wake_stop.set()
         self._voice_stop.set()
         try:
@@ -2981,45 +3336,33 @@ class StudyPlannerApp:
                 error=True,
             )
 
-    def _restart_voice_listener(self) -> None:
-        if not self.ash_voice_enabled or self._closing:
-            return
-        self._set_assistant_status("Ash: Restarting...")
-        self._stop_voice_listener()
-        self.start_voice_listener()
-
     def start_voice_listener(self) -> None:
         if not self.ash_voice_enabled or self._closing:
             return
-        previous_thread = self._wake_thread
-        if previous_thread is not None and previous_thread.is_alive():
-            if not self._wake_stop.is_set() or self._wake_restart_pending:
-                return
-            self._set_assistant_status("Ash: Restarting...")
-            self._wake_restart_pending = True
-            try:
-                threading.Thread(
-                    target=self._wait_for_previous_listener,
-                    args=(previous_thread,),
-                    name="ash-wake-restart",
-                    daemon=True,
-                ).start()
-            except Exception as exc:
-                self._wake_restart_pending = False
-                traceback.print_exc()
-                self._on_wake_error(
-                    f"Could not restart the Ash listener ({type(exc).__name__}): {exc}"
-                )
-            return
-        self._wake_stop = threading.Event()
-        self._voice_stop = threading.Event()
-        self._assistant_busy.clear()
+        self.listener_generation += 1
+        generation = self.listener_generation
+        self._wake_stop.set()
+        self._voice_stop.set()
+        try:
+            ash_assistant.stop_wake_listener()
+        except Exception:
+            LOGGER.exception("Could not immediately close the Ash microphone.")
+
+        stop_event = threading.Event()
+        busy_event = threading.Event()
+        voice_stop = threading.Event()
+        self._wake_stop = stop_event
+        self._voice_stop = voice_stop
+        self._assistant_busy = busy_event
+        self._set_assistant_status("Ash: Restarting...")
         self._wake_thread = threading.Thread(
             target=self._voice_listener_worker,
             args=(
-                self._wake_stop,
-                self._assistant_busy,
+                stop_event,
+                busy_event,
                 self._voice_mic_lock,
+                generation,
+                voice_stop,
             ),
             name="ash-wake-word",
             daemon=True,
@@ -3029,59 +3372,150 @@ class StudyPlannerApp:
         except Exception as exc:
             traceback.print_exc()
             self._on_wake_error(
-                f"Could not start the Ash listener ({type(exc).__name__}): {exc}"
+                f"Could not start the Ash listener ({type(exc).__name__}): {exc}",
+                generation=generation,
+                stop_event=stop_event,
             )
-            return
-        self._set_assistant_status("Ash: Listening")
-
-    def _wait_for_previous_listener(self, previous_thread: threading.Thread) -> None:
-        while previous_thread.is_alive() and not self._closing:
-            previous_thread.join(timeout=1.0)
-        if not self._closing:
-            self._run_on_ui_thread(self._finish_listener_restart)
-
-    def _finish_listener_restart(self) -> None:
-        self._wake_restart_pending = False
-        if self.ash_voice_enabled and not self._closing:
-            self.start_voice_listener()
 
     def _voice_listener_worker(
         self,
         stop_event: threading.Event,
         busy_event: threading.Event,
         microphone_lock: threading.Lock,
+        generation: int | None = None,
+        voice_stop: threading.Event | None = None,
     ) -> None:
+        if generation is None:
+            generation = getattr(self, "listener_generation", 0)
+        if voice_stop is None:
+            voice_stop = self._voice_stop
+
+        def report_listening() -> None:
+            self._run_for_listener(
+                generation,
+                lambda: self._set_assistant_status("Ash: Listening"),
+                stop_event=stop_event,
+            )
+
+        def on_wake(source: Any, recognizer: Any, transcript: str) -> None:
+            if self._listener_is_active(generation, stop_event):
+                self._on_wake_detected(
+                    source,
+                    recognizer,
+                    transcript,
+                    generation=generation,
+                    listener_stop=stop_event,
+                    busy_event=busy_event,
+                    microphone_lock=microphone_lock,
+                    voice_stop=voice_stop,
+                )
+            else:
+                busy_event.clear()
+
+        def on_error(message: str) -> None:
+            self._on_wake_error(
+                message,
+                generation=generation,
+                stop_event=stop_event,
+            )
+
+        def on_heard(transcript: str) -> None:
+            if self._listener_is_active(generation, stop_event):
+                self._on_assistant_heard(
+                    transcript,
+                    generation=generation,
+                    stop_event=stop_event,
+                )
+
         try:
             ash_assistant.listen_for_wake_word(
                 stop_event,
                 busy_event,
                 microphone_lock,
-                self._on_wake_detected,
-                self._on_wake_error,
-                self._on_assistant_heard,
+                on_wake,
+                on_error,
+                on_heard,
                 lambda: self.settings.get(
                     "ash_direct_conversation_enabled", "0"
                 ) == "1",
+                report_listening,
             )
-            if not stop_event.is_set():
-                self._on_wake_error("Ash listener stopped unexpectedly.")
+            if self._listener_is_active(generation, stop_event):
+                self._on_wake_error(
+                    "Ash listener stopped unexpectedly.",
+                    generation=generation,
+                    stop_event=stop_event,
+                )
         except Exception as exc:
-            if stop_event.is_set():
+            if stop_event.is_set() or not self._listener_is_active(
+                generation, stop_event
+            ):
                 LOGGER.debug("Ash listener stopped while shutting down.", exc_info=True)
                 return
             traceback.print_exc()
             self._on_wake_error(
-                f"Ash listener crashed ({type(exc).__name__}): {exc}"
+                f"Ash listener crashed ({type(exc).__name__}): {exc}",
+                generation=generation,
+                stop_event=stop_event,
             )
 
-    def _on_wake_detected(
-        self, source: Any, recognizer: Any, wake_transcript: str
+    def _listener_generation_is_current(self, generation: int) -> bool:
+        return (
+            generation == self.listener_generation
+            and self.ash_voice_enabled
+            and not self._closing
+        )
+
+    def _listener_is_active(
+        self, generation: int, stop_event: threading.Event
+    ) -> bool:
+        return (
+            self._listener_generation_is_current(generation)
+            and not stop_event.is_set()
+        )
+
+    def _run_for_listener(
+        self,
+        generation: int,
+        callback: Any,
+        stop_event: threading.Event | None = None,
+        allow_stopped: bool = False,
     ) -> None:
-        if not self.ash_voice_enabled or self._wake_stop.is_set():
-            self._assistant_busy.clear()
+        def guarded_callback() -> None:
+            if not self._listener_generation_is_current(generation):
+                return
+            if stop_event is not None and stop_event.is_set() and not allow_stopped:
+                return
+            callback()
+
+        self._run_on_ui_thread(guarded_callback)
+
+    def _on_wake_detected(
+        self,
+        source: Any,
+        recognizer: Any,
+        wake_transcript: str,
+        *,
+        generation: int | None = None,
+        listener_stop: threading.Event | None = None,
+        busy_event: threading.Event | None = None,
+        microphone_lock: threading.Lock | None = None,
+        voice_stop: threading.Event | None = None,
+    ) -> None:
+        if generation is None:
+            generation = getattr(self, "listener_generation", 0)
+        listener_stop = listener_stop or self._wake_stop
+        busy_event = busy_event or self._assistant_busy
+        microphone_lock = microphone_lock or self._voice_mic_lock
+        voice_stop = voice_stop or self._voice_stop
+        if not self._listener_is_active(generation, listener_stop):
+            busy_event.clear()
             return
-        self._run_on_ui_thread(lambda: self._set_assistant_status("Ash: Thinking..."))
-        self._voice_stop = threading.Event()
+        self._run_for_listener(
+            generation,
+            lambda: self._set_assistant_status("Ash: Thinking..."),
+            stop_event=listener_stop,
+        )
         try:
             question = ash_assistant.extract_wake_command(wake_transcript)
             if question is None:
@@ -3090,95 +3524,244 @@ class StudyPlannerApp:
                 raise RuntimeError("The recognized speech did not contain a question.")
             if ash_assistant.needs_follow_up(question):
                 ash_assistant.play_listening_chime()
-                self._run_on_ui_thread(
-                    lambda: self._set_assistant_status("Ash: Ask now...")
+                self._run_for_listener(
+                    generation,
+                    lambda: self._set_assistant_status("Ash: Ask now..."),
+                    stop_event=voice_stop,
                 )
-                with self._voice_mic_lock:
+                with microphone_lock:
                     question = ash_assistant.listen_after_wake(
-                        source, recognizer, self._voice_stop
+                        source, recognizer, voice_stop
                     )
-                self._run_on_ui_thread(
-                    lambda: self._set_assistant_status("Ash: Thinking...")
+                self._run_for_listener(
+                    generation,
+                    lambda: self._set_assistant_status("Ash: Thinking..."),
+                    stop_event=voice_stop,
                 )
-            if self.ash_voice_enabled and not self._wake_stop.is_set():
-                self._answer_voice_question(question or "")
+            if self._listener_is_active(generation, listener_stop) and not voice_stop.is_set():
+                self._answer_voice_question(
+                    question or "",
+                    generation=generation,
+                    listener_stop=listener_stop,
+                    voice_stop=voice_stop,
+                    busy_event=busy_event,
+                )
             else:
-                self._assistant_busy.clear()
+                busy_event.clear()
         except Exception as exc:
-            if self.ash_voice_enabled and not self._wake_stop.is_set():
+            if (
+                self._listener_is_active(generation, listener_stop)
+                and not voice_stop.is_set()
+            ):
                 LOGGER.exception("Could not capture the question after the wake word.")
-                self._assistant_failed(str(exc))
+                self._assistant_failed(
+                    str(exc),
+                    generation=generation,
+                    listener_stop=listener_stop,
+                    voice_stop=voice_stop,
+                    busy_event=busy_event,
+                )
             else:
-                self._assistant_busy.clear()
+                busy_event.clear()
 
-    def _answer_voice_question(self, question: str) -> None:
+    def _answer_voice_question(
+        self,
+        question: str,
+        *,
+        generation: int | None = None,
+        listener_stop: threading.Event | None = None,
+        voice_stop: threading.Event | None = None,
+        busy_event: threading.Event | None = None,
+    ) -> None:
+        if generation is None:
+            generation = getattr(self, "listener_generation", 0)
+        listener_stop = listener_stop or self._wake_stop
+        voice_stop = voice_stop or self._voice_stop
+        busy_event = busy_event or self._assistant_busy
+
+        def is_active() -> bool:
+            return (
+                self._listener_is_active(generation, listener_stop)
+                and not voice_stop.is_set()
+            )
+
         try:
-            if not self.ash_voice_enabled or self._voice_stop.is_set():
+            if not is_active():
                 return
             if not question.strip():
                 raise RuntimeError("I didn't hear a question. Please try again.")
-            self._run_on_ui_thread(lambda: self._set_assistant_status("Ash: Thinking..."))
-            response = ash_assistant.ask_openrouter(
-                question,
-                ash_assistant.get_api_key(),
-                self.settings.get("openrouter_base_url", "https://openrouter.ai"),
-                self.settings.get("openrouter_model", ash_assistant.FREE_MODELS[0]),
-            )
-            if not self.ash_voice_enabled or self._voice_stop.is_set():
-                return
-            self._run_on_ui_thread(lambda: self._show_assistant_card(response))
-            self._run_on_ui_thread(
-                lambda: self._set_assistant_status("Ash: Speaking...")
+            target_date = ash_assistant.extract_target_date(question)
+            self._run_for_listener(
+                generation,
+                lambda: self._set_assistant_status("Ash: Thinking..."),
+                stop_event=voice_stop,
             )
             try:
-                ash_assistant.speak_reply(response, self._voice_stop)
+                api_key = ash_assistant.get_api_key()
+            except RuntimeError:
+                if not ash_assistant.is_schedule_query(question):
+                    raise
+                LOGGER.info(
+                    "OpenRouter credentials unavailable; answering the schedule "
+                    "query locally."
+                )
+                response = ash_assistant.build_local_schedule_response(
+                    question, target_date=target_date
+                )
+            else:
+                try:
+                    response = ash_assistant.ask_openrouter(
+                        question,
+                        api_key,
+                        self.settings.get(
+                            "openrouter_base_url", "https://openrouter.ai/api/v1"
+                        ),
+                        self.settings.get(
+                            "openrouter_model",
+                            ash_assistant.DEFAULT_OPENROUTER_MODEL,
+                        ),
+                        target_date=target_date,
+                    )
+                except ash_assistant.OpenRouterUnavailableError:
+                    if not ash_assistant.is_schedule_query(question):
+                        raise
+                    LOGGER.info(
+                        "OpenRouter unavailable; answering the schedule query locally."
+                    )
+                    response = ash_assistant.build_local_schedule_response(
+                        question, target_date=target_date
+                    )
+            if not is_active():
+                return
+            self._run_for_listener(
+                generation,
+                lambda: self._show_assistant_card(
+                    response, heard_text=question
+                ),
+                stop_event=voice_stop,
+            )
+            self._run_for_listener(
+                generation,
+                lambda: self._set_assistant_status("Ash: Speaking..."),
+                stop_event=voice_stop,
+            )
+            try:
+                ash_assistant.speak_reply(response, voice_stop)
             except Exception as exc:
                 LOGGER.exception("Ash replied, but speech playback failed.")
-                self._run_on_ui_thread(
+                self._run_for_listener(
+                    generation,
                     lambda error=str(exc): self._show_assistant_card(
                         f"Ash replied, but voice playback failed: {error}",
                         error=True,
-                    )
+                        heard_text=question,
+                    ),
+                    stop_event=voice_stop,
                 )
         except Exception as exc:
-            if self.ash_voice_enabled and not self._voice_stop.is_set():
+            if is_active():
                 LOGGER.exception("Ash could not answer the voice question.")
-                self._assistant_failed(str(exc), speak_fallback=True)
+                self._assistant_failed(
+                    str(exc),
+                    speak_fallback=True,
+                    generation=generation,
+                    listener_stop=listener_stop,
+                    voice_stop=voice_stop,
+                    busy_event=busy_event,
+                )
         finally:
-            self._assistant_busy.clear()
-            self._run_on_ui_thread(self._restore_assistant_status)
+            busy_event.clear()
+            if is_active():
+                self._run_for_listener(
+                    generation,
+                    self._restore_assistant_status,
+                    stop_event=voice_stop,
+                )
 
-    def _assistant_failed(self, message: str, speak_fallback: bool = False) -> None:
-        self._run_on_ui_thread(
-            lambda error=message: self._show_assistant_card(error, error=True)
+    def _assistant_failed(
+        self,
+        message: str,
+        speak_fallback: bool = False,
+        *,
+        generation: int | None = None,
+        listener_stop: threading.Event | None = None,
+        voice_stop: threading.Event | None = None,
+        busy_event: threading.Event | None = None,
+    ) -> None:
+        if generation is None:
+            generation = getattr(self, "listener_generation", 0)
+        listener_stop = listener_stop or self._wake_stop
+        voice_stop = voice_stop or self._voice_stop
+        busy_event = busy_event or self._assistant_busy
+        self._run_for_listener(
+            generation,
+            lambda error=message: self._show_assistant_card(error, error=True),
+            stop_event=voice_stop,
         )
-        if speak_fallback and self.ash_voice_enabled and not self._voice_stop.is_set():
-            self._run_on_ui_thread(
-                lambda: self._set_assistant_status("Ash: Speaking...")
+        if speak_fallback and self._listener_is_active(
+            generation, listener_stop
+        ) and not voice_stop.is_set():
+            self._run_for_listener(
+                generation,
+                lambda: self._set_assistant_status("Ash: Speaking..."),
+                stop_event=voice_stop,
             )
             try:
                 ash_assistant.speak_offline(
                     "Sorry Ashish, I could not connect to OpenRouter. "
                     "Please check your API key or internet connection.",
-                    self._voice_stop,
+                    voice_stop,
                 )
             except Exception:
                 LOGGER.exception("Offline error speech could not be played.")
-        self._assistant_busy.clear()
-        self._run_on_ui_thread(self._restore_assistant_status)
+        busy_event.clear()
+        if self._listener_is_active(generation, listener_stop) and not voice_stop.is_set():
+            self._run_for_listener(
+                generation,
+                self._restore_assistant_status,
+                stop_event=voice_stop,
+            )
 
-    def _on_wake_error(self, message: str) -> None:
-        self._wake_stop.set()
-        self._run_on_ui_thread(
-            lambda: self._set_assistant_status("Ash: Error")
+    def _on_wake_error(
+        self,
+        message: str,
+        *,
+        generation: int | None = None,
+        stop_event: threading.Event | None = None,
+    ) -> None:
+        if generation is None:
+            generation = getattr(self, "listener_generation", 0)
+            stop_event = self._wake_stop
+        elif stop_event is None:
+            stop_event = self._wake_stop
+        stop_event.set()
+        self._run_for_listener(
+            generation,
+            lambda: self._set_assistant_status("Ash: Error"),
+            stop_event=stop_event,
+            allow_stopped=True,
         )
-        self._run_on_ui_thread(
-            lambda error=message: self._show_assistant_card(error, error=True)
+        self._run_for_listener(
+            generation,
+            lambda error=message: self._show_assistant_card(error, error=True),
+            stop_event=stop_event,
+            allow_stopped=True,
         )
 
-    def _on_assistant_heard(self, transcript: str) -> None:
-        self._run_on_ui_thread(
-            lambda heard=transcript: self._show_assistant_heard(heard)
+    def _on_assistant_heard(
+        self,
+        transcript: str,
+        *,
+        generation: int | None = None,
+        stop_event: threading.Event | None = None,
+    ) -> None:
+        if generation is None:
+            generation = getattr(self, "listener_generation", 0)
+            stop_event = self._wake_stop
+        self._run_for_listener(
+            generation,
+            lambda heard=transcript: self._show_assistant_heard(heard),
+            stop_event=stop_event,
         )
 
     def _show_assistant_heard(self, transcript: str) -> None:
@@ -3258,7 +3841,12 @@ class StudyPlannerApp:
             status = "Ash: Idle"
         self._set_assistant_status(status)
 
-    def _show_assistant_card(self, message: str, error: bool = False) -> None:
+    def _show_assistant_card(
+        self,
+        message: str,
+        error: bool = False,
+        heard_text: str | None = None,
+    ) -> None:
         if self._closing:
             return
         if self._assistant_card is not None:
@@ -3269,12 +3857,13 @@ class StudyPlannerApp:
         card = ctk.CTkToplevel(self.root)
         self._assistant_card = card
         card.title("Ash Assistant" if not error else "Ash Assistant · Error")
-        card.geometry("390x270")
+        card_height = 320 if heard_text else 270
+        card.geometry(f"390x{card_height}")
         card.transient(self.root)
         card.attributes("-topmost", True)
         card.update_idletasks()
         x = self.root.winfo_rootx() + self.root.winfo_width() - 410
-        y = self.root.winfo_rooty() + self.root.winfo_height() - 300
+        y = self.root.winfo_rooty() + self.root.winfo_height() - card_height - 30
         card.geometry(f"+{max(x, 0)}+{max(y, 0)}")
 
         def dismiss_card() -> None:
@@ -3288,6 +3877,16 @@ class StudyPlannerApp:
             text="Ash Assistant" if not error else "Ash Assistant · Error",
             font=ctk.CTkFont(size=16, weight="bold"),
         ).pack(anchor="w", padx=16, pady=(14, 7))
+        if heard_text:
+            ctk.CTkLabel(
+                card,
+                text=f'আপনি বলেছেন: "{heard_text.strip()}"',
+                font=ctk.CTkFont(size=10),
+                text_color=("#64748B", "#94A3B8"),
+                wraplength=350,
+                justify="left",
+                anchor="w",
+            ).pack(fill="x", padx=16, pady=(0, 5))
         ctk.CTkLabel(
             card,
             text=message,
@@ -3352,12 +3951,13 @@ class StudyPlannerApp:
     def refresh_all(self) -> None:
         if self._closing:
             return
-        self._refresh_dashboard()
-        self._refresh_schedule()
-        self._refresh_calendar()
-        self._refresh_weekly_routine()
+        self._mark_pages_dirty()
+        self._refresh_dashboard(refresh_timeline=self.active_page == "Dashboard")
+        if self.active_page != "Dashboard":
+            self._refresh_page(self.active_page)
         if hasattr(self, "notifier"):
             self._reload_reminder_jobs()
+        self.root.update_idletasks()
 
     def _reload_reminder_jobs(self) -> bool:
         if self.notifier.reload_jobs():
@@ -3369,7 +3969,7 @@ class StudyPlannerApp:
         )
         return False
 
-    def _refresh_dashboard(self) -> None:
+    def _refresh_dashboard(self, refresh_timeline: bool = True) -> None:
         if not hasattr(self, "kpi_pending"):
             return
         tasks = database.get_tasks()
@@ -3401,45 +4001,57 @@ class StudyPlannerApp:
         else:
             self.focus_title.configure(text="You're all caught up.")
             self.focus_subtitle.configure(text="Add an assignment or study goal whenever you're ready.")
-        for child in self.dashboard_timeline.winfo_children():
-            child.destroy()
-        events = database.get_day_events(date.today())
-        if not events:
-            ctk.CTkLabel(
-                self.dashboard_timeline,
-                text="Your classes and study blocks will show up here.",
-                text_color=("gray45", "gray65"),
-            ).pack(anchor="w", padx=8, pady=12)
-        for event in events:
-            row = ctk.CTkFrame(self.dashboard_timeline, fg_color="transparent")
-            row.pack(fill="x", padx=5, pady=4)
-            ctk.CTkLabel(
-                row, text=event["time"], width=100, anchor="w",
-                text_color=("gray45", "gray65"), font=ctk.CTkFont(size=11),
-            ).pack(side="left", padx=5)
-            accent = ctk.CTkFrame(
-                row,
-                width=3,
-                height=34,
-                fg_color=CATEGORY_COLORS.get(
-                    "Class" if event["event_type"] == "class" else "Study",
-                    CATEGORY_COLORS["Study"],
-                )[2],
-            )
-            accent.pack(side="left", fill="y", padx=(0, 9))
-            text = ctk.CTkFrame(row, fg_color="transparent")
-            text.pack(side="left", fill="x", expand=True)
-            ctk.CTkLabel(
-                text, text=event["title"], anchor="w",
-                font=ctk.CTkFont(size=12, weight="bold"),
-            ).pack(anchor="w")
-            ctk.CTkLabel(
-                text,
-                text=event["detail"] or event["event_type"].replace("_", " ").title(),
-                anchor="w",
-                text_color=("gray45", "gray65"),
-                font=ctk.CTkFont(size=10),
-            ).pack(anchor="w")
+        if refresh_timeline:
+            for child in self.dashboard_timeline.winfo_children():
+                child.destroy()
+            events = database.get_day_events(date.today())
+            if not events:
+                ctk.CTkLabel(
+                    self.dashboard_timeline,
+                    text="Your classes and study blocks will show up here.",
+                    text_color=("gray45", "gray65"),
+                    fg_color=CARD_SURFACE,
+                ).pack(anchor="w", padx=8, pady=12)
+            for event in events:
+                row = ctk.CTkFrame(
+                    self.dashboard_timeline,
+                    fg_color=("#F8FAFC", "#1E293B"),
+                )
+                row.pack(fill="x", padx=5, pady=4)
+                ctk.CTkLabel(
+                    row, text=event["time"], width=100, anchor="w",
+                    text_color=("gray45", "gray65"), font=ctk.CTkFont(size=11),
+                    fg_color=CARD_SURFACE,
+                ).pack(side="left", padx=5)
+                accent = ctk.CTkFrame(
+                    row,
+                    width=3,
+                    height=34,
+                    fg_color=CATEGORY_COLORS.get(
+                        "Class" if event["event_type"] == "class" else "Study",
+                        CATEGORY_COLORS["Study"],
+                    )[2],
+                )
+                accent.pack(side="left", fill="y", padx=(0, 9))
+                text = ctk.CTkFrame(
+                    row,
+                    fg_color=("#F8FAFC", "#1E293B"),
+                )
+                text.pack(side="left", fill="x", expand=True)
+                ctk.CTkLabel(
+                    text, text=event["title"], anchor="w",
+                    font=ctk.CTkFont(size=12, weight="bold"),
+                    fg_color=CARD_SURFACE,
+                ).pack(anchor="w")
+                ctk.CTkLabel(
+                    text,
+                    text=event["detail"] or event["event_type"].replace("_", " ").title(),
+                    anchor="w",
+                    text_color=("gray45", "gray65"),
+                    font=ctk.CTkFont(size=10),
+                    fg_color=CARD_SURFACE,
+                ).pack(anchor="w")
+            self._page_dirty.discard("Dashboard")
 
     def _refresh_clock(self) -> None:
         if self._closing:
