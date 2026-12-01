@@ -38,7 +38,9 @@ class VoiceListenerLifecycleTests(unittest.TestCase):
         app.openrouter_base_url_entry = Mock()
         app.openrouter_base_url_entry.get.return_value = "https://googleapis.com"
         app.openrouter_model_menu = Mock()
-        app.openrouter_model_menu.get.return_value = "gemini-2.5-flash"
+        app.openrouter_model_menu.get.return_value = (
+            main.ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL
+        )
         app.openrouter_api_key_entry = Mock()
         app.openrouter_api_key_entry.get.return_value = "gemini-key"
         app.groq_stt_key_entry = Mock()
@@ -75,8 +77,14 @@ class VoiceListenerLifecycleTests(unittest.TestCase):
             saved["ai_provider"],
             main.ash_assistant.AI_PROVIDER_GOOGLE_GEMINI,
         )
-        self.assertEqual(saved["openrouter_base_url"], "https://googleapis.com")
-        self.assertEqual(saved["openrouter_model"], "gemini-2.5-flash")
+        self.assertEqual(
+            saved["openrouter_base_url"],
+            main.ash_assistant.GOOGLE_GEMINI_BASE_URL,
+        )
+        self.assertEqual(
+            saved["openrouter_model"],
+            main.ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL,
+        )
         app._restart_voice_listener.assert_not_called()
         app._show_info.assert_called_once_with("Settings saved.")
 
@@ -97,12 +105,14 @@ class VoiceListenerLifecycleTests(unittest.TestCase):
         )
         app.openrouter_base_url_entry.delete.assert_called_with(0, "end")
         app.openrouter_base_url_entry.insert.assert_called_with(
-            0, "https://googleapis.com"
+            0, main.ash_assistant.GOOGLE_GEMINI_BASE_URL
         )
         app.openrouter_model_menu.configure.assert_called_with(
             values=list(main.ash_assistant.GOOGLE_GEMINI_MODELS)
         )
-        app.openrouter_model_menu.set.assert_called_with("gemini-2.5-flash")
+        app.openrouter_model_menu.set.assert_called_with(
+            main.ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL
+        )
 
         app._on_ai_provider_changed(main.ash_assistant.AI_PROVIDER_OPENROUTER)
 

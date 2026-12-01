@@ -55,7 +55,8 @@ def _ai_settings() -> tuple[str, str, str]:
         or ash_assistant.is_google_gemini_endpoint(base_url)
     ):
         base_url = ash_assistant.normalize_api_base_url(base_url)
-    if not base_url.endswith("/chat/completions"):
+    is_google_gemini = ash_assistant.is_google_gemini_endpoint(base_url)
+    if not is_google_gemini and not base_url.endswith("/chat/completions"):
         base_url = f"{base_url}/chat/completions"
     is_openrouter = ash_assistant.is_openrouter_endpoint(base_url)
     is_google_gemini = ash_assistant.is_google_gemini_endpoint(base_url)
@@ -157,61 +158,133 @@ def _ai_order(
         f"free windows: {json.dumps(windows)}; tasks: {json.dumps(data)}"
     )
     by_id = {int(task["id"]): task for task in tasks}
-    if ash_assistant.is_openrouter_endpoint(endpoint):
+    is_google_gemini = ash_assistant.is_google_gemini_endpoint(endpoint)
+    is_openrouter = ash_assistant.is_openrouter_endpoint(endpoint)
+    if is_openrouter:
         models = ash_assistant.get_openrouter_model_chain(
             model,
             endpoint,
             api_key,
         )
-    elif ash_assistant.is_google_gemini_endpoint(endpoint):
+    elif is_google_gemini:
         models = ash_assistant.get_google_gemini_model_chain(model)
     else:
         models = [model]
     headers = {"Authorization": f"Bearer {api_key}"}
-    if ash_assistant.is_openrouter_endpoint(endpoint):
+    if is_openrouter:
         headers.update(
             {
                 "HTTP-Referer": "http://localhost",
                 "X-Title": "StudyFlow Planner",
             }
         )
+    elif is_google_gemini:
+        headers = {
+            "Content-Type": "application/json",
+            "x-goog-api-key": api_key,
+        }
     else:
         headers["Content-Type"] = "application/json"
     last_issue = "No model returned a valid task order."
-    for model_name in models:
-        request_payload = {
-            "model": model_name,
-            "messages": [{"role": "user", "content": prompt}],
-            "temperature": 0.2,
-            "max_tokens": 800,
-            "response_format": {"type": "json_object"},
-        }
-        if ash_assistant.is_openrouter_endpoint(endpoint):
-            request_payload["reasoning"] = {"effort": "none"}
+    model_index = 0
+    all_models_not_found = is_google_gemini
+    live_models_added = False
+    while model_index < len(models):
+        model_name = models[model_index]
+        model_index += 1
+        if is_google_gemini:
+            request_url = ash_assistant.google_gemini_generate_content_url(
+                endpoint, model_name
+            )
+            request_payload = {
+                "systemInstruction": {
+                    "parts": [
+                        {
+                            "text": (
+                                "Return only a valid JSON object with task_ids as "
+                                "an ordered array of the supplied task IDs. Never "
+                                "invent IDs."
+                            )
+                        }
+                    ]
+                },
+                "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                "generationConfig": {
+                    "temperature": 0.2,
+                    "maxOutputTokens": 800,
+                    "responseMimeType": "application/json",
+                },
+            }
+        else:
+            request_url = endpoint
+            request_payload = {
+                "model": model_name,
+                "messages": [{"role": "user", "content": prompt}],
+                "temperature": 0.2,
+                "max_tokens": 800,
+                "response_format": {"type": "json_object"},
+            }
+            if is_openrouter:
+                request_payload["reasoning"] = {"effort": "none"}
         try:
             response = requests.post(
-                endpoint,
+                request_url,
                 headers=headers,
                 json=request_payload,
-                timeout=(4, 12),
+                timeout=(4, 10) if is_google_gemini else (4, 12),
             )
         except requests.RequestException as exc:
             last_issue = f"{type(exc).__name__}: {exc}"
             LOGGER.warning("AI schedule request failed: %s", last_issue)
             break
-        if response.status_code in {400, 404, 408, 429, 500, 502, 503, 504}:
+        if response.status_code >= 400:
+            response_body = getattr(response, "text", "")
+            if not isinstance(response_body, str):
+                response_body = ""
+            response_body = response_body[:300]
             last_issue = (
                 f"HTTP {response.status_code} {response.reason or 'error'} "
                 f"from {model_name}"
             )
-            LOGGER.warning("AI schedule model fallback: %s", last_issue)
-            continue
-        response.raise_for_status()
+            if is_google_gemini:
+                LOGGER.warning(
+                    "Google Gemini schedule model fallback: %s; response: %s",
+                    last_issue,
+                    response_body,
+                )
+                if response.status_code in {408, 429, 500, 502, 503, 504}:
+                    all_models_not_found = False
+                    break
+            if response.status_code in {400, 404, 408, 429, 500, 502, 503, 504}:
+                if response.status_code != 404:
+                    all_models_not_found = False
+                if (
+                    is_google_gemini
+                    and response.status_code == 404
+                    and model_index == len(models)
+                    and all_models_not_found
+                    and not live_models_added
+                ):
+                    live_models = [
+                        live_model
+                        for live_model in ash_assistant.get_live_google_gemini_models(
+                            api_key
+                        )
+                        if live_model not in models
+                    ][:3]
+                    models.extend(live_models)
+                    live_models_added = True
+                continue
+            response.raise_for_status()
+        all_models_not_found = False
         try:
             payload = response.json()
-            choices = payload.get("choices", []) if isinstance(payload, dict) else []
-            message = choices[0].get("message", {}) if choices else {}
-            content = message.get("content") if isinstance(message, dict) else None
+            if is_google_gemini:
+                content = ash_assistant.extract_google_gemini_text(payload)
+            else:
+                choices = payload.get("choices", []) if isinstance(payload, dict) else []
+                message = choices[0].get("message", {}) if choices else {}
+                content = message.get("content") if isinstance(message, dict) else None
         except (AttributeError, IndexError, TypeError, ValueError):
             content = None
         if not isinstance(content, str) or not content.strip():

@@ -103,6 +103,15 @@ class AIPlannerSettingsTests(unittest.TestCase):
         self, post: Mock, openrouter_chain: Mock
     ) -> None:
         missing = Mock(status_code=404, reason="Not Found")
+        self.response.json.return_value = {
+            "candidates": [
+                {
+                    "content": {
+                        "parts": [{"text": '{"task_ids":[7]}'}]
+                    }
+                }
+            ]
+        }
         post.side_effect = [missing, self.response]
         settings = {
             "ai_provider": "Google Gemini (AI Studio)",
@@ -122,19 +131,117 @@ class AIPlannerSettingsTests(unittest.TestCase):
         self.assertEqual(ordered, [self.task])
         self.assertEqual(post.call_count, 2)
         self.assertEqual(
-            [call.kwargs["json"]["model"] for call in post.call_args_list],
-            ["gemini-2.5-flash", "gemini-2.0-flash"],
+            post.call_args_list[0].args[0],
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
         )
         self.assertEqual(
             post.call_args.args[0],
-            "https://googleapis.com/chat/completions",
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
         )
         headers = post.call_args.kwargs["headers"]
-        self.assertEqual(headers["Authorization"], "Bearer gemini-key")
+        self.assertEqual(headers["x-goog-api-key"], "gemini-key")
         self.assertEqual(headers["Content-Type"], "application/json")
         self.assertNotIn("HTTP-Referer", headers)
         self.assertNotIn("X-Title", headers)
+        self.assertEqual(
+            post.call_args_list[0].kwargs["json"]["generationConfig"][
+                "responseMimeType"
+            ],
+            "application/json",
+        )
+        self.assertEqual(post.call_args.kwargs["timeout"], (4, 10))
+        self.assertNotIn(
+            "model", post.call_args_list[0].kwargs["json"]
+        )
         openrouter_chain.assert_not_called()
+
+    @patch(
+        "ai_planner.ash_assistant.get_live_google_gemini_models",
+        return_value=["gemini-3.7-flash"],
+    )
+    @patch("ai_planner.requests.post")
+    def test_ai_order_discovers_live_gemini_model_after_all_404s(
+        self, post: Mock, live_models: Mock
+    ) -> None:
+        missing_models = [Mock(status_code=404, reason="Not Found") for _ in range(4)]
+        self.response.json.return_value = {
+            "candidates": [
+                {
+                    "content": {
+                        "parts": [{"text": '{"task_ids":[7]}'}]
+                    }
+                }
+            ]
+        }
+        post.side_effect = [*missing_models, self.response]
+        settings = {
+            "ai_provider": "Google Gemini (AI Studio)",
+            "openrouter_base_url": "https://googleapis.com",
+            "openrouter_model": "gemini-2.5-flash",
+        }
+
+        with (
+            patch("ai_planner.database.get_settings", return_value=settings),
+            patch(
+                "ai_planner.ash_assistant.get_api_key",
+                return_value="gemini-key",
+            ),
+            patch.dict(os.environ, {}, clear=True),
+        ):
+            ordered = ai_planner._ai_order(
+                [self.task], date(2026, 11, 29), [], []
+            )
+
+        self.assertEqual(ordered, [self.task])
+        self.assertEqual(post.call_count, 5)
+        self.assertEqual(
+            post.call_args.args[0],
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.7-flash:generateContent",
+        )
+        live_models.assert_called_once_with("gemini-key")
+
+    @patch("ai_planner.ash_assistant.get_live_google_gemini_models")
+    @patch("ai_planner.requests.post")
+    def test_schedule_generation_uses_offline_order_on_gemini_503(
+        self, post: Mock, live_models: Mock
+    ) -> None:
+        busy_response = Mock(status_code=503, reason="Service Unavailable")
+        busy_response.text = '{"error":{"status":"UNAVAILABLE"}}'
+        post.return_value = busy_response
+        settings = {
+            "ai_provider": "Google Gemini (AI Studio)",
+            "openrouter_base_url": "https://googleapis.com",
+            "openrouter_model": "gemini-3.8-flash",
+        }
+
+        with (
+            patch("ai_planner.database.get_settings", return_value=settings),
+            patch(
+                "ai_planner.ash_assistant.get_api_key",
+                return_value="gemini-key",
+            ),
+            patch.dict(os.environ, {}, clear=True),
+        ):
+            ordered = ai_planner.generate_schedule(
+                "16:00",
+                "22:00",
+                tasks=[self.task],
+                day=date(2026, 12, 2),
+                class_blocks=[],
+            )
+
+        self.assertEqual(
+            ordered,
+            [
+                {
+                    "task_id": self.task["id"],
+                    "start_time": "2026-12-02T16:00",
+                    "end_time": "2026-12-02T16:30",
+                }
+            ],
+        )
+        post.assert_called_once()
+        live_models.assert_not_called()
 
     @patch(
         "ai_planner.ash_assistant.get_openrouter_model_chain",

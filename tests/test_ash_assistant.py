@@ -650,25 +650,40 @@ class AshAssistantTests(unittest.TestCase):
         )
         self.assertEqual(
             ash_assistant.normalize_api_base_url("https://googleapis.com"),
-            "https://googleapis.com",
+            ash_assistant.GOOGLE_GEMINI_BASE_URL,
         )
         self.assertEqual(
-            ash_assistant._chat_completions_url("https://googleapis.com"),
-            "https://googleapis.com/chat/completions",
+            ash_assistant.google_gemini_generate_content_url(
+                "https://googleapis.com",
+                "models/gemini-2.5-flash",
+            ),
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+        )
+        self.assertEqual(
+            ash_assistant.normalize_api_base_url(
+                "https://generativelanguage.googleapis.com"
+            ),
+            ash_assistant.GOOGLE_GEMINI_BASE_URL,
         )
 
     @patch("ash_assistant.get_openrouter_model_chain")
     @patch("ash_assistant.requests.post")
-    def test_google_gemini_uses_standard_headers_and_fallback_models(
+    def test_google_gemini_uses_native_endpoint_and_fallback_models(
         self, post: Mock, openrouter_chain: Mock
     ) -> None:
         missing_flash = Mock(status_code=404, reason="Not Found")
-        missing_two_flash = Mock(status_code=503, reason="Unavailable")
+        missing_lite = Mock(status_code=404, reason="Not Found")
         successful = Mock(status_code=200)
         successful.json.return_value = {
-            "choices": [{"message": {"content": "Your next class is tomorrow."}}]
+            "candidates": [
+                {
+                    "content": {
+                        "parts": [{"text": "Your next class is tomorrow."}]
+                    }
+                }
+            ]
         }
-        post.side_effect = [missing_flash, missing_two_flash, successful]
+        post.side_effect = [missing_flash, missing_lite, successful]
 
         answer = ash_assistant.ask_openrouter(
             "What classes do I have?",
@@ -681,19 +696,236 @@ class AshAssistantTests(unittest.TestCase):
         self.assertEqual(answer, "Your next class is tomorrow.")
         self.assertEqual(post.call_count, 3)
         self.assertEqual(
-            [call.kwargs["json"]["model"] for call in post.call_args_list],
-            list(ash_assistant.GOOGLE_GEMINI_MODELS),
+            [
+                call.args[0].rsplit("/models/", 1)[1].split(":generateContent")[0]
+                for call in post.call_args_list
+            ],
+            [
+                "gemini-3.8-flash",
+                "gemini-3.5-flash-lite",
+                "gemini-3.6-flash",
+            ],
         )
         self.assertEqual(
             post.call_args.args[0],
-            "https://googleapis.com/chat/completions",
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent",
         )
         headers = post.call_args.kwargs["headers"]
-        self.assertEqual(headers["Authorization"], "Bearer gemini-key")
+        self.assertEqual(headers["x-goog-api-key"], "gemini-key")
         self.assertEqual(headers["Content-Type"], "application/json")
         self.assertNotIn("HTTP-Referer", headers)
         self.assertNotIn("X-Title", headers)
+        first_payload = post.call_args_list[0].kwargs["json"]
+        self.assertIn(
+            "Test schedule",
+            first_payload["systemInstruction"]["parts"][0]["text"],
+        )
+        self.assertEqual(
+            first_payload["contents"][0]["parts"][0]["text"],
+            "What classes do I have?",
+        )
+        self.assertEqual(
+            first_payload["generationConfig"],
+            {"temperature": 0.6, "maxOutputTokens": 700},
+        )
+        self.assertEqual(
+            post.call_args.kwargs["timeout"],
+            (4, 10),
+        )
         openrouter_chain.assert_not_called()
+
+    @patch("ash_assistant.requests.get")
+    @patch("ash_assistant.requests.post")
+    def test_google_gemini_discovers_models_after_all_known_models_404(
+        self, post: Mock, get: Mock
+    ) -> None:
+        missing_models = [Mock(status_code=404, reason="Not Found") for _ in range(4)]
+        discovered_response = Mock(status_code=200)
+        discovered_response.json.return_value = {
+            "candidates": [
+                {
+                    "content": {
+                        "parts": [{"text": "A live model replied."}]
+                    }
+                }
+            ]
+        }
+        post.side_effect = [*missing_models, discovered_response]
+        model_list = Mock(status_code=200)
+        model_list.json.return_value = {
+            "models": [
+                {
+                    "name": "models/gemini-3.7-flash",
+                    "supportedGenerationMethods": ["generateContent"],
+                },
+                {
+                    "name": "models/gemini-3.7-flash-preview-tts",
+                    "supportedGenerationMethods": ["generateContent"],
+                },
+                {
+                    "name": "models/gemma-3-4b-it",
+                    "supportedGenerationMethods": ["generateContent"],
+                },
+                {
+                    "name": "models/gemini-embedding",
+                    "supportedGenerationMethods": ["embedContent"],
+                },
+            ]
+        }
+        get.return_value = model_list
+
+        answer = ash_assistant.ask_openrouter(
+            "What classes do I have?",
+            "gemini-key",
+            "https://googleapis.com",
+            ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL,
+            context="Test schedule",
+        )
+
+        self.assertEqual(answer, "A live model replied.")
+        get.assert_called_once_with(
+            "https://generativelanguage.googleapis.com/v1beta/models",
+            headers={"x-goog-api-key": "gemini-key"},
+            timeout=(3, 6),
+        )
+        self.assertTrue(
+            post.call_args.args[0].endswith(
+                "/models/gemini-3.7-flash:generateContent"
+            )
+        )
+
+    @patch("ash_assistant.requests.get")
+    def test_live_google_models_only_include_supported_text_flash_models(
+        self, get: Mock
+    ) -> None:
+        response = Mock(status_code=200)
+        response.json.return_value = {
+            "models": [
+                {
+                    "name": "models/gemini-2.5-flash",
+                    "supportedGenerationMethods": ["generateContent"],
+                },
+                {
+                    "name": "models/gemini-3.6-flash",
+                    "supportedGenerationMethods": ["generateContent"],
+                },
+                {
+                    "name": "models/gemini-3.8-flash-preview-tts",
+                    "supportedGenerationMethods": ["generateContent"],
+                },
+                {
+                    "name": "models/gemini-3.8-flash-image",
+                    "supportedGenerationMethods": ["generateContent"],
+                },
+                {
+                    "name": "models/gemma-3-4b-it",
+                    "supportedGenerationMethods": ["generateContent"],
+                },
+                {
+                    "name": "models/gemini-3.8-embedding",
+                    "supportedGenerationMethods": ["generateContent"],
+                },
+                {
+                    "name": "models/gemini-3.8-flash-aqa",
+                    "supportedGenerationMethods": ["generateContent"],
+                },
+                {
+                    "name": "models/gemini-3.8-flash-imagen",
+                    "supportedGenerationMethods": ["generateContent"],
+                },
+                {
+                    "name": "models/gemini-3.8-flash-veo",
+                    "supportedGenerationMethods": ["generateContent"],
+                },
+                {
+                    "name": "models/gemini-3.8-flash-audio",
+                    "supportedGenerationMethods": ["generateContent"],
+                },
+                {
+                    "name": "models/gemini-3.8-flash-robotics",
+                    "supportedGenerationMethods": ["generateContent"],
+                },
+            ]
+        }
+        get.return_value = response
+
+        models = ash_assistant.get_live_google_gemini_models(
+            "unique-gemini-filter-test-key"
+        )
+
+        self.assertEqual(
+            models,
+            [
+                "gemini-3.6-flash",
+                "gemini-2.5-flash",
+            ],
+        )
+
+    @patch("ash_assistant.requests.post")
+    def test_google_gemini_rate_limit_stops_retries_for_local_fallback(
+        self, post: Mock
+    ) -> None:
+        rate_limited = Mock(status_code=429, reason="Too Many Requests")
+        rate_limited.text = '{"error":"rate limit"}'
+        post.return_value = rate_limited
+
+        with self.assertRaises(ash_assistant.OpenRouterUnavailableError):
+            ash_assistant.ask_openrouter(
+                "What classes do I have today?",
+                "gemini-key",
+                "https://googleapis.com",
+                ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL,
+                context="Test schedule",
+            )
+
+        post.assert_called_once()
+
+    @patch("ash_assistant.requests.post")
+    def test_google_gemini_busy_schedule_uses_local_fallback_without_retries(
+        self, post: Mock
+    ) -> None:
+        busy_response = Mock(status_code=503, reason="Service Unavailable")
+        busy_response.text = '{"error":{"status":"UNAVAILABLE"}}'
+        post.return_value = busy_response
+
+        with self.assertRaises(ash_assistant.OpenRouterUnavailableError):
+            ash_assistant.ask_openrouter(
+                "রুটিন সম্পর্কে বলো",
+                "gemini-key",
+                "https://googleapis.com",
+                ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL,
+                context="Test schedule",
+            )
+
+        post.assert_called_once()
+
+    @patch(
+        "ash_assistant.get_live_google_gemini_models",
+        return_value=[
+            "gemini-3.7-flash",
+            "gemini-3.6-flash-experimental",
+            "gemini-3.5-flash-test",
+            "gemini-3.1-flash-preview",
+        ],
+    )
+    @patch("ash_assistant.requests.post")
+    def test_google_gemini_limits_discovered_fallback_attempts(
+        self, post: Mock, _live_models: Mock
+    ) -> None:
+        post.side_effect = [
+            Mock(status_code=404, reason="Not Found") for _ in range(7)
+        ]
+
+        with self.assertRaises(ash_assistant.OpenRouterUnavailableError):
+            ash_assistant.ask_openrouter(
+                "What classes do I have?",
+                "gemini-key",
+                "https://googleapis.com",
+                ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL,
+                context="Test schedule",
+            )
+
+        self.assertEqual(post.call_count, 7)
 
     @patch("ash_assistant.requests.get")
     def test_live_free_models_are_prioritized_and_cached(self, get: Mock) -> None:

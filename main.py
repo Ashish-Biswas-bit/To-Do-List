@@ -237,7 +237,6 @@ class StudyPlannerApp:
         self.notifier.start()
         self.navigate("Weekly Routine")
         self._refresh_dashboard(refresh_timeline=False)
-        self._reload_reminder_jobs()
         self.root.update_idletasks()
         if database.get_tasks(include_done=False):
             self.root.after_idle(
@@ -1139,11 +1138,13 @@ class StudyPlannerApp:
                     configured_base_url = "https://openrouter.ai"
             except ValueError:
                 pass
-        elif (
-            selected_provider == ash_assistant.AI_PROVIDER_GOOGLE_GEMINI
-            and not ash_assistant.is_google_gemini_endpoint(configured_base_url)
-        ):
-            configured_base_url = ash_assistant.GOOGLE_GEMINI_BASE_URL
+        elif selected_provider == ash_assistant.AI_PROVIDER_GOOGLE_GEMINI:
+            if ash_assistant.is_google_gemini_endpoint(configured_base_url):
+                configured_base_url = ash_assistant.normalize_api_base_url(
+                    configured_base_url
+                )
+            else:
+                configured_base_url = ash_assistant.GOOGLE_GEMINI_BASE_URL
         ctk.CTkLabel(ai_settings, text="API Base URL").grid(
             row=2, column=0, sticky="w", padx=17, pady=5
         )
@@ -1189,15 +1190,10 @@ class StudyPlannerApp:
             default_model = ash_assistant.DEFAULT_OPENROUTER_MODEL
             model_options = [ash_assistant.DEFAULT_OPENROUTER_MODEL]
         selected_model = saved_model or default_model
-        if (
-            selected_provider == ash_assistant.AI_PROVIDER_GOOGLE_GEMINI
-            and (
-                selected_model == ash_assistant.DEFAULT_OPENROUTER_MODEL
-                or selected_model.endswith(":free")
-            )
-        ):
-            selected_model = default_model
-        if selected_model not in model_options:
+        if selected_provider == ash_assistant.AI_PROVIDER_GOOGLE_GEMINI:
+            if selected_model not in model_options:
+                selected_model = default_model
+        elif selected_model not in model_options:
             model_options.append(selected_model)
         self.openrouter_model_menu = ctk.CTkComboBox(
             ai_settings,
@@ -3602,7 +3598,7 @@ class StudyPlannerApp:
                 if not ash_assistant.is_schedule_query(question):
                     raise
                 LOGGER.info(
-                    "OpenRouter credentials unavailable; answering the schedule "
+                    "AI provider credentials unavailable; answering the schedule "
                     "query locally."
                 )
                 response = ash_assistant.build_local_schedule_response(
@@ -3626,7 +3622,7 @@ class StudyPlannerApp:
                     if not ash_assistant.is_schedule_query(question):
                         raise
                     LOGGER.info(
-                        "OpenRouter unavailable; answering the schedule query locally."
+                        "AI provider unavailable; answering the schedule query locally."
                     )
                     response = ash_assistant.build_local_schedule_response(
                         question, target_date=target_date

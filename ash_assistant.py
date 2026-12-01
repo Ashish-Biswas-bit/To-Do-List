@@ -15,7 +15,7 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from time import monotonic
 from typing import Any, Callable
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 from zoneinfo import ZoneInfo
 
 import requests
@@ -41,11 +41,12 @@ AI_PROVIDER_OPTIONS = (
     AI_PROVIDER_OPENROUTER,
     AI_PROVIDER_CUSTOM,
 )
-GOOGLE_GEMINI_BASE_URL = "https://googleapis.com"
+GOOGLE_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 GOOGLE_GEMINI_MODELS = (
-    "gemini-2.5-flash",
-    "gemini-2.0-flash",
-    "gemini-2.5-flash-lite",
+    "gemini-3.8-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-3.6-flash",
+    "gemini-3.1-flash-lite",
 )
 DEFAULT_GOOGLE_GEMINI_MODEL = GOOGLE_GEMINI_MODELS[0]
 ASSISTANT_VOICE_OPTIONS = {
@@ -63,6 +64,7 @@ DEFAULT_OPENROUTER_MODEL = "openrouter/free"
 _LIVE_MODEL_CACHE_TTL = 30 * 60
 _LIVE_MODEL_CACHE: dict[tuple[str, str], tuple[float, tuple[str, ...]]] = {}
 _LIVE_MODEL_CACHE_LOCK = threading.Lock()
+_LIVE_GOOGLE_MODELS_CACHE: dict[str, tuple[float, tuple[str, ...]]] = {}
 TIMEZONE = ZoneInfo("Asia/Dhaka")
 _SPEECH_LOCK = threading.Lock()
 _SPEECH_ENGINE: Any | None = None
@@ -550,7 +552,7 @@ def normalize_api_base_url(base_url: str) -> str:
     if cleaned.endswith("/chat/completions"):
         cleaned = cleaned[: -len("/chat/completions")]
     if is_google_gemini_endpoint(cleaned):
-        return cleaned
+        return GOOGLE_GEMINI_BASE_URL
     if cleaned.casefold() == "https://openrouter.aiapi/v1":
         cleaned = "https://openrouter.ai/api/v1"
     elif cleaned.casefold().startswith("https://openrouter.aiapi/"):
@@ -562,7 +564,14 @@ def normalize_api_base_url(base_url: str) -> str:
 
 
 def is_google_gemini_endpoint(base_url: str) -> bool:
-    return "://googleapis.com" in base_url.casefold()
+    try:
+        hostname = urlsplit(base_url.strip()).hostname
+    except ValueError:
+        return False
+    return hostname in {
+        "googleapis.com",
+        "generativelanguage.googleapis.com",
+    }
 
 
 def is_openrouter_endpoint(base_url: str) -> bool:
@@ -574,6 +583,9 @@ def _chat_completions_url(base_url: str) -> str:
 
 
 def get_google_gemini_model_chain(selected_model: str) -> list[str]:
+    selected_model = selected_model.strip().removeprefix("models/")
+    if selected_model not in GOOGLE_GEMINI_MODELS:
+        selected_model = DEFAULT_GOOGLE_GEMINI_MODEL
     return list(
         dict.fromkeys(
             (
@@ -582,6 +594,121 @@ def get_google_gemini_model_chain(selected_model: str) -> list[str]:
             )
         )
     )
+
+
+def google_gemini_generate_content_url(base_url: str, model: str) -> str:
+    model_name = model.strip().removeprefix("models/")
+    if not model_name:
+        raise ValueError("Google Gemini model name cannot be empty.")
+    normalized_base = normalize_api_base_url(base_url).rstrip("/")
+    return (
+        f"{normalized_base}/models/{quote(model_name, safe='.-')}:generateContent"
+    )
+
+
+def extract_google_gemini_text(payload: object) -> str:
+    if not isinstance(payload, dict):
+        return ""
+    candidates = payload.get("candidates")
+    if not isinstance(candidates, list) or not candidates:
+        return ""
+    candidate = candidates[0]
+    if not isinstance(candidate, dict):
+        return ""
+    content = candidate.get("content")
+    if not isinstance(content, dict):
+        return ""
+    parts = content.get("parts")
+    if not isinstance(parts, list):
+        return ""
+    return "\n".join(
+        part["text"].strip()
+        for part in parts
+        if isinstance(part, dict)
+        and isinstance(part.get("text"), str)
+        and part["text"].strip()
+    )
+
+
+def get_live_google_gemini_models(api_key: str) -> list[str]:
+    key = api_key.strip()
+    if not key:
+        return []
+    cache_key = hashlib.sha256(key.encode("utf-8")).hexdigest()
+    now = monotonic()
+    with _LIVE_MODEL_CACHE_LOCK:
+        cached = _LIVE_GOOGLE_MODELS_CACHE.get(cache_key)
+        if cached and now - cached[0] < _LIVE_MODEL_CACHE_TTL:
+            return list(cached[1])
+
+    try:
+        response = requests.get(
+            f"{GOOGLE_GEMINI_BASE_URL}/models",
+            headers={"x-goog-api-key": key},
+            timeout=(3, 6),
+        )
+        response.raise_for_status()
+        payload = response.json()
+    except (requests.RequestException, ValueError, TypeError) as exc:
+        response = getattr(exc, "response", None)
+        response_body = getattr(response, "text", "")
+        if not isinstance(response_body, str):
+            response_body = ""
+        LOGGER.warning(
+            "Could not discover Google Gemini models (%s): %s; response: %s",
+            type(exc).__name__,
+            exc,
+            response_body[:300],
+        )
+        if cached:
+            return list(cached[1])
+        return []
+
+    models = payload.get("models", []) if isinstance(payload, dict) else []
+    excluded_terms = (
+        "tts",
+        "image",
+        "embedding",
+        "aqa",
+        "imagen",
+        "veo",
+        "audio",
+        "robotics",
+    )
+    preferred_order = {
+        model_name: index for index, model_name in enumerate(GOOGLE_GEMINI_MODELS)
+    }
+
+    def is_supported_text_flash_model(item: object) -> bool:
+        if not isinstance(item, dict) or not isinstance(item.get("name"), str):
+            return False
+        name = item["name"].removeprefix("models/").casefold()
+        return (
+            "generateContent" in item.get("supportedGenerationMethods", [])
+            and not any(term in name for term in excluded_terms)
+            and re.match(r"^gemini-(?:3(?:\.\d+)?|2\.5)-.*flash", name) is not None
+        )
+
+    def model_priority(item: dict[str, Any]) -> tuple[int, str]:
+        name = item["name"].removeprefix("models/")
+        if name in preferred_order:
+            return preferred_order[name], name.casefold()
+        if name.casefold().startswith("gemini-3"):
+            return len(preferred_order), name.casefold()
+        return len(preferred_order) + 1, name.casefold()
+
+    model_names = tuple(
+        dict.fromkeys(
+            item["name"].removeprefix("models/")
+            for item in sorted(
+                (item for item in models if is_supported_text_flash_model(item)),
+                key=model_priority,
+            )
+        )
+    )
+    with _LIVE_MODEL_CACHE_LOCK:
+        _LIVE_GOOGLE_MODELS_CACHE[cache_key] = (now, model_names)
+    return list(model_names)
 
 
 def get_live_openrouter_free_models(
@@ -730,6 +857,108 @@ def clean_bangla_response(text: str) -> str:
     return cleaned.strip()
 
 
+def _ask_google_gemini(
+    question: str,
+    api_key: str,
+    base_url: str,
+    model: str,
+    system_prompt: str,
+) -> str:
+    headers = {
+        "Content-Type": "application/json",
+        "x-goog-api-key": api_key.strip(),
+    }
+
+    def try_models(model_names: list[str]) -> tuple[str | None, bool, str]:
+        all_not_found = bool(model_names)
+        last_issue = "No model returned a response."
+        for model_name in model_names:
+            try:
+                response = requests.post(
+                    google_gemini_generate_content_url(base_url, model_name),
+                    headers=headers,
+                    json={
+                        "systemInstruction": {
+                            "parts": [{"text": system_prompt}]
+                        },
+                        "contents": [
+                            {
+                                "role": "user",
+                                "parts": [{"text": question.strip()}],
+                            }
+                        ],
+                        "generationConfig": {
+                            "temperature": 0.6,
+                            "maxOutputTokens": 700,
+                        },
+                    },
+                    timeout=(4, 10),
+                )
+            except requests.RequestException as exc:
+                last_issue = f"{type(exc).__name__}: {exc}"
+                LOGGER.warning("Google Gemini request failed: %s", last_issue)
+                return None, False, last_issue
+
+            if response.status_code >= 400:
+                response_body = getattr(response, "text", "")
+                if not isinstance(response_body, str):
+                    response_body = ""
+                response_body = response_body[:300]
+                last_issue = (
+                    f"HTTP {response.status_code} "
+                    f"{response.reason or 'error'} from {model_name}"
+                )
+                LOGGER.warning(
+                    "Google Gemini model fallback: %s; response: %s",
+                    last_issue,
+                    response_body,
+                )
+                if response.status_code in {401, 403}:
+                    raise RuntimeError(
+                        f"Google Gemini returned HTTP {response.status_code}. "
+                        f"Response: {response_body}"
+                    )
+                if response.status_code == 429 or (
+                    response.status_code in {408, 500, 502, 503, 504}
+                    and is_schedule_query(question)
+                ):
+                    return None, False, last_issue
+                if response.status_code != 404:
+                    all_not_found = False
+                continue
+
+            all_not_found = False
+            try:
+                reply_text = extract_google_gemini_text(response.json())
+            except (TypeError, ValueError):
+                reply_text = ""
+            if reply_text:
+                LOGGER.info("Google Gemini answered using model %s", model_name)
+                return clean_bangla_response(reply_text), False, ""
+            last_issue = f"{model_name} returned an empty response."
+            LOGGER.warning("Google Gemini model fallback: %s", last_issue)
+        return None, all_not_found, last_issue
+
+    models = get_google_gemini_model_chain(model)
+    reply, all_not_found, last_issue = try_models(models)
+    if reply:
+        return reply
+    if all_not_found:
+        live_models = [
+            model_name
+            for model_name in get_live_google_gemini_models(api_key)
+            if model_name not in models
+        ][:3]
+        reply, _all_live_not_found, live_issue = try_models(live_models)
+        if reply:
+            return reply
+        if live_issue != "No model returned a response.":
+            last_issue = live_issue
+    raise OpenRouterUnavailableError(
+        f"No Google Gemini model could answer. Last result: {last_issue}"
+    )
+
+
 def ask_openrouter(
     question: str,
     api_key: str,
@@ -825,13 +1054,17 @@ def ask_openrouter(
         "Use plain text without markdown.\n\n"
         f"Schedule context:\n{prompt_context}"
     )
+    if is_google_gemini_endpoint(base_url):
+        return _ask_google_gemini(
+            question,
+            api_key,
+            base_url,
+            model,
+            system_prompt,
+        )
     endpoint = _chat_completions_url(base_url)
     headers = {"Authorization": f"Bearer {api_key.strip()}"}
-    if is_google_gemini_endpoint(base_url):
-        headers["Content-Type"] = "application/json"
-        models = get_google_gemini_model_chain(model)
-        provider_name = "Google Gemini"
-    elif is_openrouter_endpoint(base_url):
+    if is_openrouter_endpoint(base_url):
         headers.update(
             {
                 "HTTP-Referer": "http://localhost",
@@ -846,20 +1079,22 @@ def ask_openrouter(
         provider_name = "Custom AI provider"
     last_issue = "No model returned a response."
     for model_name in models:
+        request_payload: dict[str, Any] = {
+            "model": model_name,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": question.strip()},
+            ],
+            "temperature": 0.4,
+            "max_tokens": 800,
+        }
+        if is_openrouter_endpoint(base_url):
+            request_payload["reasoning"] = {"effort": "none"}
         try:
             response = requests.post(
                 endpoint,
                 headers=headers,
-                json={
-                    "model": model_name,
-                    "messages": [
-                        {"role": "system", "content": system_prompt},
-                        {"role": "user", "content": question.strip()},
-                    ],
-                    "temperature": 0.4,
-                    "max_tokens": 800,
-                    "reasoning": {"effort": "none"},
-                },
+                json=request_payload,
                 timeout=(4, 12),
             )
         except requests.RequestException as exc:
