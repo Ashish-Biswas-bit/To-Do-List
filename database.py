@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import sqlite3
 import json
+import sqlite3
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Iterable
@@ -506,18 +506,13 @@ def set_task_status(task_id: int, status: str) -> None:
 
 def delete_task(task_id: int) -> None:
     with _connect() as connection:
-        schedule_event_keys = [
+        schedule_event_keys = (
             f"schedule:{row['id']}"
             for row in connection.execute(
                 "SELECT id FROM schedules WHERE task_id=?", (task_id,)
             )
-        ]
-        if schedule_event_keys:
-            placeholders = ",".join("?" for _ in schedule_event_keys)
-            connection.execute(
-                f"DELETE FROM alarm_state WHERE event_key IN ({placeholders})",
-                schedule_event_keys,
-            )
+        )
+        _delete_alarm_states(connection, schedule_event_keys)
         connection.execute("DELETE FROM tasks WHERE id=?", (task_id,))
         connection.execute(
             "DELETE FROM alarm_state WHERE event_key IN (?, ?, ?, ?)",
@@ -528,6 +523,19 @@ def delete_task(task_id: int) -> None:
                 f"schedule:{task_id}",
             ),
         )
+
+
+def _delete_alarm_states(
+    connection: sqlite3.Connection, event_keys: Iterable[str]
+) -> None:
+    keys = list(event_keys)
+    if not keys:
+        return
+    placeholders = ",".join("?" for _ in keys)
+    connection.execute(
+        f"DELETE FROM alarm_state WHERE event_key IN ({placeholders})",
+        keys,
+    )
 
 
 def get_task(task_id: int) -> dict[str, Any] | None:
@@ -734,23 +742,25 @@ def delete_weekly_class(class_id: int) -> None:
         if item is None:
             raise ValueError("Schedule entry not found.")
         _exclude_fixed_class(connection, item)
-        schedule_event_keys = [
+        schedule_event_keys = (
             f"schedule:{row['id']}"
             for row in connection.execute(
                 "SELECT id FROM schedules WHERE class_id=?", (class_id,)
             )
-        ]
-        if schedule_event_keys:
-            placeholders = ",".join("?" for _ in schedule_event_keys)
-            connection.execute(
-                f"DELETE FROM alarm_state WHERE event_key IN ({placeholders})",
-                schedule_event_keys,
-            )
+        )
+        _delete_alarm_states(connection, schedule_event_keys)
         connection.execute("DELETE FROM weekly_classes WHERE id=?", (class_id,))
         connection.execute(
             "DELETE FROM alarm_state WHERE event_key=?",
             (f"class:{class_id}",),
         )
+
+
+def _class_matches_weekday(item: dict[str, Any], weekday: int) -> bool:
+    if item.get("event_date"):
+        return date.fromisoformat(item["event_date"]).weekday() == weekday
+    weekdays = item.get("weekdays") or str(item["weekday"])
+    return weekday in {int(value) for value in weekdays.split(",") if value}
 
 
 def get_weekly_classes(
@@ -767,20 +777,7 @@ def get_weekly_classes(
     with _connect() as connection:
         rows = [dict(row) for row in connection.execute(query, parameters)]
     if weekday is not None:
-        rows = [
-            item
-            for item in rows
-            if (
-                date.fromisoformat(item["event_date"]).weekday() == weekday
-                if item.get("event_date")
-                else weekday
-                in [
-                    int(value)
-                    for value in (item.get("weekdays") or str(item["weekday"])).split(",")
-                    if value
-                ]
-            )
-        ]
+        rows = [item for item in rows if _class_matches_weekday(item, weekday)]
     return rows
 
 
@@ -803,12 +800,7 @@ def get_classes_for_day(day: date) -> list[dict[str, Any]]:
             if item["event_date"] == day.isoformat():
                 scheduled.append(item)
             continue
-        weekdays = [
-            int(value)
-            for value in (item.get("weekdays") or str(item["weekday"])).split(",")
-            if value
-        ]
-        if day.weekday() in weekdays:
+        if _class_matches_weekday(item, day.weekday()):
             scheduled.append(item)
     return scheduled
 
@@ -937,13 +929,13 @@ def get_schedules(on_date: date | str | None = None) -> list[dict[str, Any]]:
         LEFT JOIN tasks t ON t.id=s.task_id
         LEFT JOIN weekly_classes c ON c.id=s.class_id
     """
+    conditions = ["(t.status IS NULL OR t.status!='Done')"]
     parameters: tuple[Any, ...] = ()
     if on_date is not None:
         day = on_date.isoformat() if isinstance(on_date, date) else date.fromisoformat(on_date).isoformat()
-        query += " WHERE substr(s.start_time, 1, 10)=?"
+        conditions.append("substr(s.start_time, 1, 10)=?")
         parameters = (day,)
-    query += " AND " if " WHERE " in query else " WHERE "
-    query += "(t.status IS NULL OR t.status!='Done')"
+    query += " WHERE " + " AND ".join(conditions)
     query += " ORDER BY s.start_time, s.id"
     with _connect() as connection:
         return [dict(row) for row in connection.execute(query, parameters)]
@@ -1257,7 +1249,8 @@ def set_settings(values: dict[str, str | int]) -> None:
 
 
 def get_progress(today: date | None = None) -> dict[str, int]:
-    today_text = (today or date.today()).isoformat()
+    current_day = today or date.today()
+    today_text = current_day.isoformat()
     with _connect() as connection:
         totals = connection.execute(
             """
@@ -1279,7 +1272,7 @@ def get_progress(today: date | None = None) -> dict[str, int]:
             SELECT COUNT(*) FROM tasks
             WHERE status='Pending' AND deadline BETWEEN ? AND ?
             """,
-            (today_text, ((today or date.today()) + timedelta(days=14)).isoformat()),
+            (today_text, (current_day + timedelta(days=14)).isoformat()),
         ).fetchone()[0]
         return {
             "total": int(totals["total"] or 0),
