@@ -8,9 +8,12 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Iterable
 
+from time_utils import format_time_12h as _format_time_12h
+
 DB_PATH = Path(__file__).with_name("study_planner.db")
 CATEGORIES = (
     "Assignment",
+    "Class",
     "Class Test (CT)",
     "Exam",
     "Homework",
@@ -52,6 +55,7 @@ DEFAULT_SETTINGS = {
     "class_lead_days": "0",
     "class_lead_hours": "0",
     "class_lead_minutes": "5",
+    "class_alert_days": "0",
     "assignment_lead_days": "5",
     "assignment_lead_hours": "0",
     "assignment_lead_minutes": "0",
@@ -80,13 +84,12 @@ DEFAULT_SETTINGS = {
     "study_goal_minutes": "120",
     "appearance": "System",
     "display_name": "Ashish",
-    "ai_provider": "OpenRouter",
-    "openrouter_base_url": "https://openrouter.ai/api/v1",
-    "openrouter_model": "openrouter/free",
+    "gemini_model": "gemini-3.5-flash-lite",
     "assistant_voice": "bn-IN-TanishaaNeural",
     "elevenlabs_voice_id": "EXAVITQu4vr4xnSDxMaL",
     "ash_voice_enabled": "1",
     "ash_direct_conversation_enabled": "0",
+    "mic_sensitivity": "1.0",
 }
 
 
@@ -333,6 +336,17 @@ def initialize_database() -> None:
                     "UPDATE settings SET value=? WHERE key=?",
                     (existing_settings[old_key], new_key),
                 )
+        if existing_settings.get("gemini_model") == "gemini-3.8-flash":
+            connection.execute(
+                "UPDATE settings SET value=? WHERE key='gemini_model'",
+                (DEFAULT_SETTINGS["gemini_model"],),
+            )
+        connection.execute(
+            """
+            DELETE FROM settings
+            WHERE key IN ('ai_provider', 'openrouter_base_url', 'openrouter_model')
+            """
+        )
         _seed_fixed_classes(connection)
 
 
@@ -406,21 +420,102 @@ def create_task(
 ) -> int:
     title = title.strip()
     _validate_task(title, deadline, priority, estimated_minutes, status, category, alert_days)
-    completed_at = datetime.now().isoformat(timespec="seconds") if status == "Done" else None
     with _connect() as connection:
+        return _insert_task(
+            connection,
+            title,
+            deadline,
+            priority,
+            estimated_minutes,
+            status,
+            description,
+            category,
+            course,
+            teacher,
+            alert_days,
+        )
+
+
+def _insert_task(
+    connection: sqlite3.Connection,
+    title: str,
+    deadline: str | None,
+    priority: str,
+    estimated_minutes: int,
+    status: str,
+    description: str,
+    category: str,
+    course: str,
+    teacher: str,
+    alert_days: int | None,
+) -> int:
+    completed_at = datetime.now().isoformat(timespec="seconds") if status == "Done" else None
+    cursor = connection.execute(
+        """
+        INSERT INTO tasks
+            (title, deadline, priority, estimated_minutes, status, completed_at,
+             description, category, course, teacher, alert_days)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            title, deadline or None, priority, estimated_minutes, status, completed_at,
+            description.strip(), category, course.strip(), teacher.strip(), alert_days,
+        ),
+    )
+    return int(cursor.lastrowid)
+
+
+def create_task_with_schedule(
+    title: str,
+    start_time: str,
+    end_time: str,
+    category: str,
+    priority: str = "Medium",
+    description: str = "",
+    deadline: str | None = None,
+) -> tuple[int, int]:
+    title = title.strip()
+    start = datetime.fromisoformat(start_time)
+    end = datetime.fromisoformat(end_time)
+    if end <= start:
+        raise ValueError("End time must be after start time.")
+    estimated_minutes = max(1, int((end - start).total_seconds() // 60))
+    _validate_task(
+        title,
+        deadline,
+        priority,
+        estimated_minutes,
+        "Pending",
+        category,
+        None,
+    )
+    with _connect() as connection:
+        task_id = _insert_task(
+            connection,
+            title,
+            deadline,
+            priority,
+            estimated_minutes,
+            "Pending",
+            description,
+            category,
+            "",
+            "",
+            None,
+        )
         cursor = connection.execute(
             """
-            INSERT INTO tasks
-                (title, deadline, priority, estimated_minutes, status, completed_at,
-                 description, category, course, teacher, alert_days)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO schedules
+                (task_id, event_type, start_time, end_time, notified, is_manual)
+            VALUES (?, 'study', ?, ?, 0, 1)
             """,
             (
-                title, deadline or None, priority, estimated_minutes, status, completed_at,
-                description.strip(), category, course.strip(), teacher.strip(), alert_days,
+                task_id,
+                start.isoformat(timespec="minutes"),
+                end.isoformat(timespec="minutes"),
             ),
         )
-        return int(cursor.lastrowid)
+        return task_id, int(cursor.lastrowid)
 
 
 def _validate_task(
@@ -641,65 +736,6 @@ def add_weekly_class(
             ).fetchone()
             if existing_item is None:
                 raise ValueError("Schedule entry not found.")
-
-        if not all_day:
-            for selected_weekday in selected_weekdays:
-                date_filter = "event_date IS NULL"
-                conflict_parameters: tuple[Any, ...] = (class_id or -1,)
-                if event_date:
-                    date_filter = "(event_date IS NULL OR event_date=?)"
-                    conflict_parameters += (event_date,)
-                conflict_parameters += (selected_weekday,)
-                existing_classes = connection.execute(
-                    f"""
-                    SELECT course, start_time, end_time
-                    FROM weekly_classes
-                    WHERE enabled=1 AND all_day=0 AND id!=? AND {date_filter}
-                      AND (
-                        event_date IS NOT NULL
-                        OR instr(
-                            ',' || COALESCE(weekdays, CAST(weekday AS TEXT)) || ',',
-                            ',' || CAST(? AS TEXT) || ','
-                        ) > 0
-                      )
-                    """,
-                    conflict_parameters,
-                ).fetchall()
-                for existing in existing_classes:
-                    existing_start = datetime.strptime(existing["start_time"], "%H:%M")
-                    existing_end = datetime.strptime(existing["end_time"], "%H:%M")
-                    if start < existing_end and end > existing_start:
-                        raise ValueError(
-                            f"This time overlaps your {existing['course']} schedule."
-                        )
-
-                manual_schedules = connection.execute(
-                    """
-                    SELECT s.start_time, s.end_time, t.title
-                    FROM schedules s
-                    LEFT JOIN tasks t ON t.id=s.task_id
-                    WHERE s.event_type='study' AND s.is_manual=1
-                    """
-                ).fetchall()
-                for scheduled in manual_schedules:
-                    schedule_day = date.fromisoformat(scheduled["start_time"][:10])
-                    if event_date and schedule_day.isoformat() != event_date:
-                        continue
-                    if not event_date and schedule_day.weekday() != selected_weekday:
-                        continue
-                    scheduled_start = datetime.strptime(
-                        datetime.fromisoformat(scheduled["start_time"]).strftime("%H:%M"),
-                        "%H:%M",
-                    )
-                    scheduled_end = datetime.strptime(
-                        datetime.fromisoformat(scheduled["end_time"]).strftime("%H:%M"),
-                        "%H:%M",
-                    )
-                    if start < scheduled_end and end > scheduled_start:
-                        raise ValueError(
-                            f"This time overlaps your manually scheduled "
-                            f"{scheduled['title'] or 'study block'}."
-                        )
 
         weekdays_text = ",".join(str(day) for day in selected_weekdays)
         if class_id is None:
@@ -924,12 +960,13 @@ def get_schedules(on_date: date | str | None = None) -> list[dict[str, Any]]:
                s.notified, s.is_manual, t.title, t.category, t.priority, t.estimated_minutes,
                t.deadline, t.course AS task_course, t.teacher AS task_teacher,
                t.description AS task_description,
+               t.status AS task_status, c.is_fixed_class AS class_is_fixed,
                c.course AS class_course, c.teacher, c.location
         FROM schedules s
         LEFT JOIN tasks t ON t.id=s.task_id
         LEFT JOIN weekly_classes c ON c.id=s.class_id
     """
-    conditions = ["(t.status IS NULL OR t.status!='Done')"]
+    conditions = ["LOWER(COALESCE(t.status, '')) NOT IN ('done', 'completed')"]
     parameters: tuple[Any, ...] = ()
     if on_date is not None:
         day = on_date.isoformat() if isinstance(on_date, date) else date.fromisoformat(on_date).isoformat()
@@ -939,6 +976,13 @@ def get_schedules(on_date: date | str | None = None) -> list[dict[str, Any]]:
     query += " ORDER BY s.start_time, s.id"
     with _connect() as connection:
         return [dict(row) for row in connection.execute(query, parameters)]
+
+
+def get_schedule(schedule_id: int) -> dict[str, Any] | None:
+    return next(
+        (item for item in get_schedules() if int(item["id"]) == schedule_id),
+        None,
+    )
 
 
 def update_schedule(schedule_id: int, start_time: str, end_time: str) -> None:
@@ -953,6 +997,61 @@ def update_schedule(schedule_id: int, start_time: str, end_time: str) -> None:
         )
         if cursor.rowcount == 0:
             raise ValueError("Schedule entry not found.")
+
+
+def extend_task_schedule(schedule_id: int, extra_minutes: int) -> tuple[str, str]:
+    if extra_minutes < 1:
+        raise ValueError("Extra time must be at least one minute.")
+    schedule = get_schedule(schedule_id)
+    if schedule is None or schedule.get("task_id") is None:
+        raise ValueError("Pending scheduled task not found.")
+    if str(schedule.get("task_status") or "").casefold() not in {
+        "pending",
+        "in progress",
+    }:
+        raise ValueError("Only a pending task can be extended.")
+    if schedule.get("class_is_fixed"):
+        raise ValueError("Fixed university classes cannot be rescheduled.")
+
+    original_start = datetime.fromisoformat(str(schedule["start_time"]))
+    original_end = datetime.fromisoformat(str(schedule["end_time"]))
+    duration = original_end - original_start + timedelta(minutes=extra_minutes)
+    candidate_start = original_start
+
+    for _ in range(32):
+        candidate_end = candidate_start + duration
+        fixed_blocks: list[tuple[datetime, datetime]] = []
+        current_day = candidate_start.date()
+        while current_day <= candidate_end.date():
+            for item in get_classes_for_day(current_day):
+                if not item.get("is_fixed_class") or item.get("all_day"):
+                    continue
+                class_start = datetime.combine(
+                    current_day,
+                    datetime.strptime(item["start_time"], "%H:%M").time(),
+                    tzinfo=candidate_start.tzinfo,
+                )
+                class_end = datetime.combine(
+                    current_day,
+                    datetime.strptime(item["end_time"], "%H:%M").time(),
+                    tzinfo=candidate_start.tzinfo,
+                )
+                if candidate_start < class_end and candidate_end > class_start:
+                    fixed_blocks.append((class_start, class_end))
+            current_day += timedelta(days=1)
+        if not fixed_blocks:
+            break
+        next_start = max(block[1] for block in fixed_blocks)
+        if next_start <= candidate_start:
+            raise ValueError("Could not find a free time after the fixed class.")
+        candidate_start = next_start
+    else:
+        raise ValueError("Could not find a free slot after the fixed classes.")
+
+    new_start = candidate_start.isoformat(timespec="minutes")
+    new_end = candidate_end.isoformat(timespec="minutes")
+    update_schedule(schedule_id, new_start, new_end)
+    return new_start, new_end
 
 
 def link_task_to_schedule(schedule_id: int, task_id: int) -> None:
@@ -1206,6 +1305,7 @@ def claim_advance_alerts(
             else:
                 setting_key = {
                     "Assignment": "assignment_alert_days",
+                    "Class": "class_alert_days",
                     "Class Test (CT)": "ct_alert_days",
                     "Exam": "exam_alert_days",
                     "Exam / Deadline": "exam_alert_days",
@@ -1348,10 +1448,11 @@ def get_day_events(day: date) -> list[dict[str, Any]]:
         )
     for item in get_schedules(day):
         if item["event_type"] == "study":
+            category = str(item.get("category") or "Study")
             events.append(
                 {
                     "event_type": "study",
-                    "category": "Study",
+                    "category": category,
                     "title": item["title"] or "Study block",
                     "time": (
                         f"{format_time_12h(item['start_time'])} – "
@@ -1369,12 +1470,7 @@ def get_day_events(day: date) -> list[dict[str, Any]]:
 
 
 def format_time_12h(value: str) -> str:
-    parsed = (
-        datetime.fromisoformat(value)
-        if "T" in value
-        else datetime.strptime(value, "%H:%M")
-    )
-    return parsed.strftime("%I:%M %p")
+    return _format_time_12h(value)
 
 
 def get_class_blocks(day: date) -> list[dict[str, Any]]:

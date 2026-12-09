@@ -1,11 +1,11 @@
-"""OpenRouter and speech helpers for the Ash voice assistant."""
+"""Google Gemini and speech helpers for the Ash voice assistant."""
 
 from __future__ import annotations
 
 import asyncio
 import calendar
-import hashlib
 import io
+import json
 import logging
 import re
 import tempfile
@@ -13,9 +13,8 @@ import threading
 import unicodedata
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
-from time import monotonic
 from typing import Any, Callable
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 import requests
@@ -24,31 +23,24 @@ import database
 
 LOGGER = logging.getLogger(__name__)
 KEYRING_SERVICE = "StudyFlow Planner"
-KEYRING_USERNAME = "openrouter-api-key"
+KEYRING_USERNAME = "gemini-api-key"
 GROQ_STT_KEYRING_USERNAME = "groq-whisper-stt-key"
 ELEVENLABS_KEYRING_USERNAME = "elevenlabs-api-key"
 GROQ_TRANSCRIPT_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
+GROQ_CHAT_COMPLETIONS_URL = "https://api.groq.com/openai/v1/chat/completions"
+GROQ_CHAT_MODEL = "llama-3.3-70b-versatile"
 VOICE_TANISHAA = "bn-IN-TanishaaNeural"
 VOICE_NABANITA = "bn-BD-NabanitaNeural"
 VOICE_ELEVENLABS = "elevenlabs"
 DEFAULT_ASSISTANT_VOICE = VOICE_TANISHAA
 DEFAULT_ELEVENLABS_VOICE_ID = "EXAVITQu4vr4xnSDxMaL"
-AI_PROVIDER_GOOGLE_GEMINI = "Google Gemini (AI Studio)"
-AI_PROVIDER_OPENROUTER = "OpenRouter"
-AI_PROVIDER_CUSTOM = "Custom"
-AI_PROVIDER_OPTIONS = (
-    AI_PROVIDER_GOOGLE_GEMINI,
-    AI_PROVIDER_OPENROUTER,
-    AI_PROVIDER_CUSTOM,
-)
 GOOGLE_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 GOOGLE_GEMINI_MODELS = (
-    "gemini-3.8-flash",
     "gemini-3.5-flash-lite",
+    "gemini-3.8-flash",
     "gemini-3.6-flash",
-    "gemini-3.1-flash-lite",
 )
-DEFAULT_GOOGLE_GEMINI_MODEL = GOOGLE_GEMINI_MODELS[0]
+DEFAULT_GOOGLE_GEMINI_MODEL = "gemini-3.5-flash-lite"
 ASSISTANT_VOICE_OPTIONS = {
     "Tanishaa (Warm & Expressive Bangla Female)": VOICE_TANISHAA,
     "Nabanita (Soft Bangladeshi Female)": VOICE_NABANITA,
@@ -57,26 +49,48 @@ ASSISTANT_VOICE_OPTIONS = {
 ASSISTANT_VOICE_LABELS = {
     voice: label for label, voice in ASSISTANT_VOICE_OPTIONS.items()
 }
-FREE_MODELS = (
-    "openrouter/free",
-)
-DEFAULT_OPENROUTER_MODEL = "openrouter/free"
-_LIVE_MODEL_CACHE_TTL = 30 * 60
-_LIVE_MODEL_CACHE: dict[tuple[str, str], tuple[float, tuple[str, ...]]] = {}
-_LIVE_MODEL_CACHE_LOCK = threading.Lock()
-_LIVE_GOOGLE_MODELS_CACHE: dict[str, tuple[float, tuple[str, ...]]] = {}
 TIMEZONE = ZoneInfo("Asia/Dhaka")
 _SPEECH_LOCK = threading.Lock()
 _SPEECH_ENGINE: Any | None = None
 _ASSISTANT_MUSIC_LOCK = threading.Lock()
 _ASSISTANT_MUSIC_ACTIVE = False
 _ASSISTANT_CHANNEL: Any | None = None
+_MIC_SENSITIVITY_LOCK = threading.Lock()
+_MIC_SENSITIVITY = 1.0
+_MICROPHONE_SESSION_LOCK = threading.Lock()
 _ACTIVE_WAKE_STREAM_LOCK = threading.Lock()
 _ACTIVE_WAKE_STREAM: Any | None = None
+_INVALID_TRANSCRIPT_PATTERN = re.compile(
+    r"[\u0400-\u04ff\u0600-\u06ff\u4e00-\u9fff\u0900-\u097f]"
+)
+_WHISPER_NOISE_PHRASES = (
+    "дякуємо",
+    "thank you for watching",
+    "subtitles",
+    "mbc",
+)
 
 
-class OpenRouterUnavailableError(RuntimeError):
-    """Raised when all configured OpenRouter model attempts are unavailable."""
+def configure_microphone_sensitivity(value: float) -> None:
+    if not 0.5 <= value <= 2.0:
+        raise ValueError("Mic sensitivity must be between 0.5 and 2.0.")
+    global _MIC_SENSITIVITY
+    with _MIC_SENSITIVITY_LOCK:
+        _MIC_SENSITIVITY = value
+
+
+def _mic_energy_threshold() -> int:
+    with _MIC_SENSITIVITY_LOCK:
+        sensitivity = _MIC_SENSITIVITY
+    return int(400 / sensitivity)
+
+
+class GeminiUnavailableError(RuntimeError):
+    """Raised when no configured Google Gemini model can answer."""
+
+
+class GroqUnavailableError(RuntimeError):
+    """Raised when the Groq chat fallback cannot return a usable response."""
 
 
 def _keyring_module() -> Any:
@@ -97,25 +111,44 @@ def _keyring_module() -> Any:
     return keyring
 
 
-def get_api_key() -> str:
+def get_gemini_api_key() -> str:
+    try:
+        settings = database.get_settings()
+    except Exception as exc:
+        raise RuntimeError("Could not read the Gemini API key from SQLite.") from exc
+    if "gemini_api_key" in settings:
+        return settings["gemini_api_key"].strip()
     try:
         value = _keyring_module().get_password(KEYRING_SERVICE, KEYRING_USERNAME)
     except Exception as exc:
-        raise RuntimeError("Could not read the AI API key from secure storage.") from exc
-    return value or ""
+        LOGGER.warning(
+            "Could not read the Gemini key from keyring; SQLite has no saved key: %s",
+            exc,
+        )
+        return ""
+    return (value or "").strip()
 
 
-def save_api_key(value: str) -> None:
-    keyring = _keyring_module()
+def save_gemini_api_key(value: str) -> None:
+    normalized = value.strip()
     try:
-        if value.strip():
-            keyring.set_password(KEYRING_SERVICE, KEYRING_USERNAME, value.strip())
-        else:
-            keyring.delete_password(KEYRING_SERVICE, KEYRING_USERNAME)
-    except keyring.errors.PasswordDeleteError:
-        return
+        database.set_settings({"gemini_api_key": normalized})
     except Exception as exc:
-        raise RuntimeError("Could not save the AI API key to secure storage.") from exc
+        raise RuntimeError("Could not save the Gemini API key to SQLite.") from exc
+    try:
+        keyring = _keyring_module()
+        if normalized:
+            keyring.set_password(KEYRING_SERVICE, KEYRING_USERNAME, normalized)
+        else:
+            try:
+                keyring.delete_password(KEYRING_SERVICE, KEYRING_USERNAME)
+            except keyring.errors.PasswordDeleteError:
+                pass
+    except Exception as exc:
+        LOGGER.warning(
+            "Could not update the Gemini key in keyring; SQLite remains authoritative: %s",
+            exc,
+        )
 
 
 def get_groq_stt_key() -> str:
@@ -545,43 +578,6 @@ def _build_target_date_context(target_day: date) -> str:
     return "\n".join(lines)
 
 
-def normalize_api_base_url(base_url: str) -> str:
-    cleaned = base_url.strip().rstrip("/")
-    if not cleaned:
-        raise ValueError("API Base URL cannot be empty.")
-    if cleaned.endswith("/chat/completions"):
-        cleaned = cleaned[: -len("/chat/completions")]
-    if is_google_gemini_endpoint(cleaned):
-        return GOOGLE_GEMINI_BASE_URL
-    if cleaned.casefold() == "https://openrouter.aiapi/v1":
-        cleaned = "https://openrouter.ai/api/v1"
-    elif cleaned.casefold().startswith("https://openrouter.aiapi/"):
-        malformed_prefix = "https://openrouter.aiapi/"
-        cleaned = "https://openrouter.ai/api/" + cleaned[len(malformed_prefix) :]
-    if "://openrouter.ai" in cleaned.casefold() and not cleaned.endswith("/api/v1"):
-        cleaned = f"{cleaned}/api/v1"
-    return cleaned
-
-
-def is_google_gemini_endpoint(base_url: str) -> bool:
-    try:
-        hostname = urlsplit(base_url.strip()).hostname
-    except ValueError:
-        return False
-    return hostname in {
-        "googleapis.com",
-        "generativelanguage.googleapis.com",
-    }
-
-
-def is_openrouter_endpoint(base_url: str) -> bool:
-    return "://openrouter.ai" in base_url.casefold()
-
-
-def _chat_completions_url(base_url: str) -> str:
-    return f"{normalize_api_base_url(base_url)}/chat/completions"
-
-
 def get_google_gemini_model_chain(selected_model: str) -> list[str]:
     selected_model = selected_model.strip().removeprefix("models/")
     if selected_model not in GOOGLE_GEMINI_MODELS:
@@ -589,21 +585,91 @@ def get_google_gemini_model_chain(selected_model: str) -> list[str]:
     return list(
         dict.fromkeys(
             (
-                selected_model.strip() or DEFAULT_GOOGLE_GEMINI_MODEL,
                 *GOOGLE_GEMINI_MODELS,
+                selected_model.strip() or DEFAULT_GOOGLE_GEMINI_MODEL,
             )
         )
     )
 
 
-def google_gemini_generate_content_url(base_url: str, model: str) -> str:
+def google_gemini_generate_content_url(model: str) -> str:
     model_name = model.strip().removeprefix("models/")
     if not model_name:
         raise ValueError("Google Gemini model name cannot be empty.")
-    normalized_base = normalize_api_base_url(base_url).rstrip("/")
     return (
-        f"{normalized_base}/models/{quote(model_name, safe='.-')}:generateContent"
+        f"{GOOGLE_GEMINI_BASE_URL}/models/"
+        f"{quote(model_name, safe='.-')}:generateContent"
     )
+
+
+def _google_gemini_error_detail(response: Any, model: str) -> str:
+    status_code = getattr(response, "status_code", "unknown")
+    reason = str(getattr(response, "reason", "") or "").strip()
+    message = ""
+    error_status = ""
+    try:
+        payload = response.json()
+    except (ValueError, AttributeError):
+        payload = None
+    if isinstance(payload, dict):
+        error = payload.get("error")
+        if isinstance(error, dict):
+            message = str(error.get("message") or "").strip()
+            error_status = str(error.get("status") or "").strip()
+    if not message:
+        body = getattr(response, "text", "")
+        message = body.strip() if isinstance(body, str) else ""
+    lowered_message = message.casefold()
+    if status_code == 400 and "api key" in lowered_message:
+        error_status = "API_KEY_INVALID"
+    elif status_code == 403:
+        error_status = "PERMISSION_DENIED"
+    elif status_code == 429 and any(
+        word in lowered_message for word in ("quota", "rate", "exceed")
+    ):
+        error_status = "QUOTA_EXCEEDED"
+    detail = f"HTTP {status_code}"
+    if error_status:
+        detail += f" {error_status}"
+    elif reason:
+        detail += f" {reason}"
+    detail += f" from {model}"
+    if message:
+        detail += f": {message}"
+    return detail
+
+
+def _redact_api_key(message: str, api_key: str) -> str:
+    return message.replace(api_key, "[REDACTED]") if api_key else message
+
+
+def test_google_gemini_api_key(api_key: str, model: str) -> tuple[bool, str]:
+    normalized_key = api_key.strip()
+    model_name = model.strip().removeprefix("models/")
+    if not normalized_key:
+        return False, "Enter a Gemini API key."
+    if model_name not in GOOGLE_GEMINI_MODELS:
+        return False, f"Unsupported Gemini model: {model_name or '(empty)'}"
+    try:
+        response = requests.post(
+            google_gemini_generate_content_url(model_name),
+            params={"key": normalized_key},
+            headers={
+                "Content-Type": "application/json",
+                "x-goog-api-key": normalized_key,
+            },
+            json={
+                "contents": [{"role": "user", "parts": [{"text": "Hi"}]}],
+                "generationConfig": {"maxOutputTokens": 1},
+            },
+            timeout=(6, 25),
+        )
+    except requests.RequestException as exc:
+        detail = _redact_api_key(str(exc), normalized_key)
+        return False, f"Gemini connection failed ({type(exc).__name__}): {detail}"
+    if response.status_code >= 400:
+        return False, _google_gemini_error_detail(response, model_name)
+    return True, f"✓ Connected to {model_name}"
 
 
 def extract_google_gemini_text(payload: object) -> str:
@@ -630,176 +696,10 @@ def extract_google_gemini_text(payload: object) -> str:
     )
 
 
-def get_live_google_gemini_models(api_key: str) -> list[str]:
-    key = api_key.strip()
-    if not key:
-        return []
-    cache_key = hashlib.sha256(key.encode("utf-8")).hexdigest()
-    now = monotonic()
-    with _LIVE_MODEL_CACHE_LOCK:
-        cached = _LIVE_GOOGLE_MODELS_CACHE.get(cache_key)
-        if cached and now - cached[0] < _LIVE_MODEL_CACHE_TTL:
-            return list(cached[1])
-
-    try:
-        response = requests.get(
-            f"{GOOGLE_GEMINI_BASE_URL}/models",
-            headers={"x-goog-api-key": key},
-            timeout=(3, 6),
-        )
-        response.raise_for_status()
-        payload = response.json()
-    except (requests.RequestException, ValueError, TypeError) as exc:
-        response = getattr(exc, "response", None)
-        response_body = getattr(response, "text", "")
-        if not isinstance(response_body, str):
-            response_body = ""
-        LOGGER.warning(
-            "Could not discover Google Gemini models (%s): %s; response: %s",
-            type(exc).__name__,
-            exc,
-            response_body[:300],
-        )
-        if cached:
-            return list(cached[1])
-        return []
-
-    models = payload.get("models", []) if isinstance(payload, dict) else []
-    excluded_terms = (
-        "tts",
-        "image",
-        "embedding",
-        "aqa",
-        "imagen",
-        "veo",
-        "audio",
-        "robotics",
-    )
-    preferred_order = {
-        model_name: index for index, model_name in enumerate(GOOGLE_GEMINI_MODELS)
-    }
-
-    def is_supported_text_flash_model(item: object) -> bool:
-        if not isinstance(item, dict) or not isinstance(item.get("name"), str):
-            return False
-        name = item["name"].removeprefix("models/").casefold()
-        return (
-            "generateContent" in item.get("supportedGenerationMethods", [])
-            and not any(term in name for term in excluded_terms)
-            and re.match(r"^gemini-(?:3(?:\.\d+)?|2\.5)-.*flash", name) is not None
-        )
-
-    def model_priority(item: dict[str, Any]) -> tuple[int, str]:
-        name = item["name"].removeprefix("models/")
-        if name in preferred_order:
-            return preferred_order[name], name.casefold()
-        if name.casefold().startswith("gemini-3"):
-            return len(preferred_order), name.casefold()
-        return len(preferred_order) + 1, name.casefold()
-
-    model_names = tuple(
-        dict.fromkeys(
-            item["name"].removeprefix("models/")
-            for item in sorted(
-                (item for item in models if is_supported_text_flash_model(item)),
-                key=model_priority,
-            )
-        )
-    )
-    with _LIVE_MODEL_CACHE_LOCK:
-        _LIVE_GOOGLE_MODELS_CACHE[cache_key] = (now, model_names)
-    return list(model_names)
-
-
-def get_live_openrouter_free_models(
-    api_base_url: str, api_key: str
-) -> list[str]:
-    if not api_key.strip():
-        return []
-    base_url = normalize_api_base_url(api_base_url)
-    cache_key = (
-        base_url,
-        hashlib.sha256(api_key.strip().encode("utf-8")).hexdigest(),
-    )
-    now = monotonic()
-    with _LIVE_MODEL_CACHE_LOCK:
-        cached = _LIVE_MODEL_CACHE.get(cache_key)
-        if cached and now - cached[0] < _LIVE_MODEL_CACHE_TTL:
-            return list(cached[1])
-
-    try:
-        response = requests.get(
-            f"{base_url}/models",
-            headers={"Authorization": f"Bearer {api_key.strip()}"},
-            timeout=(3, 8),
-        )
-        response.raise_for_status()
-        payload = response.json()
-    except (requests.RequestException, ValueError, TypeError) as exc:
-        LOGGER.warning(
-            "Could not discover OpenRouter free models (%s): %s",
-            type(exc).__name__,
-            exc,
-        )
-        if cached:
-            with _LIVE_MODEL_CACHE_LOCK:
-                _LIVE_MODEL_CACHE[cache_key] = (now, cached[1])
-            return list(cached[1])
-        return []
-
-    data = payload.get("data", []) if isinstance(payload, dict) else []
-    model_ids = {
-        item.get("id")
-        for item in data
-        if isinstance(item, dict)
-        and isinstance(item.get("id"), str)
-        and item["id"].endswith(":free")
-        and not re.search(
-            r"(?:^|[/_.-])(?:r1|reasoner|reasoning|qwq|thinking)(?:$|[_.:-])",
-            item["id"].casefold(),
-        )
-    }
-    preferred_prefixes = (
-        "google/gemma",
-        "meta-llama/",
-        "qwen/",
-        "mistralai/",
-        "nvidia/",
-        "deepseek/",
-    )
-
-    def priority(model_id: str) -> tuple[int, str]:
-        for index, prefix in enumerate(preferred_prefixes):
-            if model_id.casefold().startswith(prefix):
-                return index, model_id.casefold()
-        return len(preferred_prefixes), model_id.casefold()
-
-    ordered_models = sorted(model_ids, key=priority)
-    ordered_models.append(DEFAULT_OPENROUTER_MODEL)
-    result = tuple(dict.fromkeys(ordered_models))
-    with _LIVE_MODEL_CACHE_LOCK:
-        _LIVE_MODEL_CACHE[cache_key] = (now, result)
-    return list(result)
-
-
-def get_openrouter_model_chain(
-    selected_model: str, api_base_url: str, api_key: str
-) -> list[str]:
-    live_models = get_live_openrouter_free_models(api_base_url, api_key)
-    return list(
-        dict.fromkeys(
-            (
-                selected_model.strip() or DEFAULT_OPENROUTER_MODEL,
-                DEFAULT_OPENROUTER_MODEL,
-                *live_models[:5],
-            )
-        )
-    )
-
-
 def clean_bangla_response(text: str) -> str:
     cleaned = re.sub(r"\*\*|__|[*#`]", " ", text)
     has_bangla = re.search(r"[\u0980-\u09ff]", cleaned) is not None
+    cleaned = cleaned.replace("ফর্কা", "ফাঁকা")
     cleaned = re.sub(r"बीच\s+में", "মাঝখানে", cleaned)
     cleaned = re.sub(r"[\u0900-\u0963\u0965-\u097f]+", " ", cleaned)
     cleaned = re.sub(r"০([১-৯])", r"\1", cleaned)
@@ -860,119 +760,166 @@ def clean_bangla_response(text: str) -> str:
 def _ask_google_gemini(
     question: str,
     api_key: str,
-    base_url: str,
     model: str,
     system_prompt: str,
+    structured_output: bool = False,
 ) -> str:
     headers = {
         "Content-Type": "application/json",
         "x-goog-api-key": api_key.strip(),
     }
 
-    def try_models(model_names: list[str]) -> tuple[str | None, bool, str]:
-        all_not_found = bool(model_names)
-        last_issue = "No model returned a response."
-        for model_name in model_names:
-            try:
-                response = requests.post(
-                    google_gemini_generate_content_url(base_url, model_name),
-                    headers=headers,
-                    json={
-                        "systemInstruction": {
-                            "parts": [{"text": system_prompt}]
-                        },
-                        "contents": [
-                            {
-                                "role": "user",
-                                "parts": [{"text": question.strip()}],
-                            }
-                        ],
-                        "generationConfig": {
-                            "temperature": 0.6,
-                            "maxOutputTokens": 700,
-                        },
+    last_issue = "No model returned a response."
+    for model_name in get_google_gemini_model_chain(model):
+        request_payload = {
+            "systemInstruction": {"parts": [{"text": system_prompt}]},
+            "contents": [
+                {
+                    "role": "user",
+                    "parts": [{"text": question.strip()}],
+                }
+            ],
+            "generationConfig": {
+                "temperature": 0.1 if structured_output else 0.6,
+                "maxOutputTokens": 700,
+                "thinkingConfig": {"thinkingBudget": 0},
+                **(
+                    {"responseMimeType": "application/json"}
+                    if structured_output
+                    else {}
+                ),
+            },
+        }
+        try:
+            response = requests.post(
+                google_gemini_generate_content_url(model_name),
+                params={"key": api_key.strip()},
+                headers=headers,
+                json=request_payload,
+                timeout=(6, 25),
+            )
+            response_body = getattr(response, "text", "")
+            if (
+                response.status_code == 400
+                and "thinking" in str(response_body).casefold()
+            ):
+                retry_payload = {
+                    **request_payload,
+                    "generationConfig": {
+                        key: value
+                        for key, value in request_payload["generationConfig"].items()
+                        if key != "thinkingConfig"
                     },
-                    timeout=(4, 10),
+                }
+                LOGGER.info(
+                    "Gemini model %s rejected thinkingConfig; retrying without it.",
+                    model_name,
                 )
-            except requests.RequestException as exc:
-                last_issue = f"{type(exc).__name__}: {exc}"
-                LOGGER.warning("Google Gemini request failed: %s", last_issue)
-                return None, False, last_issue
+                response = requests.post(
+                    google_gemini_generate_content_url(model_name),
+                    params={"key": api_key.strip()},
+                    headers=headers,
+                    json=retry_payload,
+                    timeout=(6, 25),
+                )
+        except requests.RequestException as exc:
+            last_issue = (
+                f"{type(exc).__name__}: "
+                f"{_redact_api_key(str(exc), api_key.strip())}"
+            )
+            LOGGER.warning("Google Gemini request failed: %s", last_issue)
+            break
 
-            if response.status_code >= 400:
-                response_body = getattr(response, "text", "")
-                if not isinstance(response_body, str):
-                    response_body = ""
-                response_body = response_body[:300]
-                last_issue = (
-                    f"HTTP {response.status_code} "
-                    f"{response.reason or 'error'} from {model_name}"
-                )
-                LOGGER.warning(
-                    "Google Gemini model fallback: %s; response: %s",
-                    last_issue,
-                    response_body,
-                )
-                if response.status_code in {401, 403}:
-                    raise RuntimeError(
-                        f"Google Gemini returned HTTP {response.status_code}. "
-                        f"Response: {response_body}"
-                    )
-                if response.status_code == 429 or (
-                    response.status_code in {408, 500, 502, 503, 504}
-                    and is_schedule_query(question)
-                ):
-                    return None, False, last_issue
-                if response.status_code != 404:
-                    all_not_found = False
-                continue
-
-            all_not_found = False
-            try:
-                reply_text = extract_google_gemini_text(response.json())
-            except (TypeError, ValueError):
-                reply_text = ""
-            if reply_text:
-                LOGGER.info("Google Gemini answered using model %s", model_name)
-                return clean_bangla_response(reply_text), False, ""
-            last_issue = f"{model_name} returned an empty response."
+        if response.status_code >= 400:
+            last_issue = _google_gemini_error_detail(response, model_name)
             LOGGER.warning("Google Gemini model fallback: %s", last_issue)
-        return None, all_not_found, last_issue
+            if response.status_code in {401, 403, 408, 429, 500, 502, 503, 504}:
+                break
+            continue
 
-    models = get_google_gemini_model_chain(model)
-    reply, all_not_found, last_issue = try_models(models)
-    if reply:
-        return reply
-    if all_not_found:
-        live_models = [
-            model_name
-            for model_name in get_live_google_gemini_models(api_key)
-            if model_name not in models
-        ][:3]
-        reply, _all_live_not_found, live_issue = try_models(live_models)
-        if reply:
-            return reply
-        if live_issue != "No model returned a response.":
-            last_issue = live_issue
-    raise OpenRouterUnavailableError(
+        try:
+            reply_text = extract_google_gemini_text(response.json())
+        except (TypeError, ValueError):
+            reply_text = ""
+        if reply_text:
+            LOGGER.info("Google Gemini answered using model %s", model_name)
+            return (
+                reply_text.strip()
+                if structured_output
+                else clean_bangla_response(reply_text)
+            )
+        last_issue = f"{model_name} returned an empty response."
+        LOGGER.warning("Google Gemini model fallback: %s", last_issue)
+    raise GeminiUnavailableError(
         f"No Google Gemini model could answer. Last result: {last_issue}"
     )
 
 
-def ask_openrouter(
+def ask_groq_chat(
     question: str,
     api_key: str,
-    base_url: str,
+    system_prompt: str,
+    structured_output: bool = False,
+) -> str:
+    if not api_key.strip():
+        raise GroqUnavailableError("Groq API key is not configured.")
+    request_payload: dict[str, Any] = {
+        "model": GROQ_CHAT_MODEL,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": question.strip()},
+        ],
+        "temperature": 0.1 if structured_output else 0.6,
+        "max_tokens": 700,
+    }
+    if structured_output:
+        request_payload["response_format"] = {"type": "json_object"}
+    response = requests.post(
+        GROQ_CHAT_COMPLETIONS_URL,
+        headers={
+            "Authorization": f"Bearer {api_key.strip()}",
+            "Content-Type": "application/json",
+        },
+        json=request_payload,
+        timeout=(5, 15),
+    )
+    if response.status_code >= 400:
+        raise GroqUnavailableError(
+            f"Groq returned HTTP {response.status_code}."
+        )
+    try:
+        payload = response.json()
+    except (TypeError, ValueError) as exc:
+        raise GroqUnavailableError("Groq returned invalid JSON.") from exc
+    try:
+        choices = payload["choices"]
+        reply = choices[0]["message"]["content"]
+    except (IndexError, KeyError, TypeError) as exc:
+        raise GroqUnavailableError("Groq returned no chat response.") from exc
+    if not isinstance(reply, str) or not reply.strip():
+        raise GroqUnavailableError("Groq returned an empty chat response.")
+    reply = reply.strip()
+    if structured_output:
+        try:
+            if not isinstance(json.loads(reply), dict):
+                raise ValueError("Expected a JSON object.")
+        except (json.JSONDecodeError, ValueError) as exc:
+            raise GroqUnavailableError("Groq returned invalid structured output.") from exc
+        return reply
+    return clean_bangla_response(reply)
+
+
+def ask_gemini(
+    question: str,
+    api_key: str,
     model: str,
     context: str | None = None,
     target_date: date | None = None,
     now: datetime | None = None,
+    structured_output: bool = False,
+    on_gemini_error: Callable[[str], None] | None = None,
 ) -> str:
-    if not api_key.strip():
-        raise OpenRouterUnavailableError(
-            "AI API key is not configured."
-        )
-    model = model.strip() or DEFAULT_OPENROUTER_MODEL
+    model = model.strip() or DEFAULT_GOOGLE_GEMINI_MODEL
     local_now = now or datetime.now(TIMEZONE)
     local_now = (
         local_now.replace(tzinfo=TIMEZONE)
@@ -1050,88 +997,197 @@ def ask_openrouter(
         "warm and emotionally caring, like a helpful friend: for example, "
         "'হ্যালো আশীষ! আগামীকাল বুধবার, ২ ডিসেম্বর তোমার দিনটা বেশ ব্যস্ত কাটবে।' "
         "and 'চিন্তা করো না, ক্লাসের মাঝখানে তোমার জন্য কিছু সুন্দর ফ্রি সময়ও আছে।' "
+        "Use the correct Bangla spelling ফাঁকা in every reply. "
         "End with one practical suggestion. English replies may be natural English. "
         "Use plain text without markdown.\n\n"
         f"Schedule context:\n{prompt_context}"
     )
-    if is_google_gemini_endpoint(base_url):
-        return _ask_google_gemini(
-            question,
-            api_key,
-            base_url,
-            model,
-            system_prompt,
+    if structured_output:
+        system_prompt = (
+            f"{date_focus}\n"
+            f"Current local date and time: {local_now.isoformat()} Asia/Dhaka.\n"
+            "Classify the user's Bangla, Banglish, or English utterance into "
+            "exactly one action: ADD_SCHEDULE, EDIT_SCHEDULE, CANCEL_SCHEDULE, "
+            "MARK_COMPLETE, or QUERY_SCHEDULE. Completion has highest priority: "
+            "if the utterance contains any completion phrase such as কমপ্লিট, "
+            "শেষ, হয়ে গেছে, done, completed, finished, or mark done, choose "
+            "MARK_COMPLETE even when it also mentions a date, time, or schedule. "
+            "Never turn a completion statement into QUERY_SCHEDULE. Match the "
+            "target pending task using its title and any mentioned date/time. "
+            "Use only the supplied schedule inventory; never "
+            "invent an existing item or its identifier. Resolve relative dates "
+            "against the supplied Asia/Dhaka time. Dates must be YYYY-MM-DD and "
+            "times must be 24-hour HH:MM. ADD_SCHEDULE requires title, category "
+            "(Study, Assignment, Project, Personal, Exam, or Class), date, "
+            "start_time, end_time, and priority (High, Medium, or Low). If the "
+            "end time is omitted, set it to one hour after the start. EDIT_SCHEDULE "
+            "requires target_title and target_date and may set new_title, new_date, "
+            "new_start_time, or new_end_time. CANCEL_SCHEDULE requires "
+            "target_title and target_date. Set confirmed_fixed true only when the "
+            "user explicitly says they confirm changing or cancelling that fixed "
+            "class; otherwise false. QUERY_SCHEDULE includes a short natural "
+            "response in the user's language in the response field. Return one "
+            "JSON object only, without markdown or extra text. Schemas: "
+            '{"action":"ADD_SCHEDULE","title":"...","category":"Study",'
+            '"date":"YYYY-MM-DD","start_time":"HH:MM","end_time":"HH:MM",'
+            '"priority":"Medium"}; '
+            '{"action":"EDIT_SCHEDULE","target_title":"...","target_date":"YYYY-MM-DD",'
+            '"new_title":null,"new_date":null,"new_start_time":null,'
+            '"new_end_time":null,"confirmed_fixed":false}; '
+            '{"action":"CANCEL_SCHEDULE","target_title":"...",'
+            '"target_date":"YYYY-MM-DD","confirmed_fixed":false}; '
+            '{"action":"MARK_COMPLETE","task_id":123,"target_title":"...",'
+            '"target_date":"YYYY-MM-DD"}; '
+            '{"action":"QUERY_SCHEDULE","response":"..."}.\n\n'
+            "For Bangla schedule explanations, use the correct spelling ফাঁকা.\n"
+            f"Schedule inventory:\n{prompt_context}"
         )
-    endpoint = _chat_completions_url(base_url)
-    headers = {"Authorization": f"Bearer {api_key.strip()}"}
-    if is_openrouter_endpoint(base_url):
-        headers.update(
-            {
-                "HTTP-Referer": "http://localhost",
-                "X-Title": "StudyFlow Planner",
-            }
-        )
-        models = get_openrouter_model_chain(model, base_url, api_key)
-        provider_name = "OpenRouter"
+    last_issue = "Google Gemini API key is not configured."
+    if api_key.strip():
+        try:
+            return _ask_google_gemini(
+                question,
+                api_key,
+                model,
+                system_prompt,
+                structured_output=structured_output,
+            )
+        except GeminiUnavailableError as exc:
+            last_issue = str(exc)
+            LOGGER.warning("Google Gemini unavailable; trying Groq fallback: %s", exc)
+            if on_gemini_error is not None:
+                on_gemini_error(last_issue)
     else:
-        headers["Content-Type"] = "application/json"
-        models = [model]
-        provider_name = "Custom AI provider"
-    last_issue = "No model returned a response."
-    for model_name in models:
-        request_payload: dict[str, Any] = {
-            "model": model_name,
-            "messages": [
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": question.strip()},
-            ],
-            "temperature": 0.4,
-            "max_tokens": 800,
-        }
-        if is_openrouter_endpoint(base_url):
-            request_payload["reasoning"] = {"effort": "none"}
+        LOGGER.info("Gemini key is unavailable; trying Groq fallback.")
+        if on_gemini_error is not None:
+            on_gemini_error(last_issue)
+
+    try:
+        groq_api_key = get_groq_stt_key().strip()
+    except RuntimeError as exc:
+        LOGGER.warning("Could not read the saved Groq key: %s", exc)
+        groq_api_key = ""
+    if groq_api_key:
         try:
-            response = requests.post(
-                endpoint,
-                headers=headers,
-                json=request_payload,
-                timeout=(4, 12),
+            return ask_groq_chat(
+                question,
+                groq_api_key,
+                system_prompt,
+                structured_output=structured_output,
             )
-        except requests.RequestException as exc:
-            last_issue = f"{type(exc).__name__}: {exc}"
-            LOGGER.warning(
-                "%s request failed; using local fallback: %s",
-                provider_name,
-                last_issue,
-            )
-            break
-        if response.status_code == 401:
-            raise RuntimeError(
-                f"{provider_name} returned HTTP 401 Unauthorized. "
-                "Check your API key."
-            )
-        if response.status_code in {400, 404, 408, 429, 500, 502, 503, 504}:
-            last_issue = (
-                f"HTTP {response.status_code} {response.reason or 'error'} "
-                f"from {model_name}"
-            )
-            LOGGER.warning("%s model fallback: %s", provider_name, last_issue)
-            continue
-        response.raise_for_status()
-        try:
-            payload = response.json()
-            choices = payload.get("choices", []) if isinstance(payload, dict) else []
-            message = choices[0].get("message", {}) if choices else {}
-            content = message.get("content") if isinstance(message, dict) else None
-        except (AttributeError, IndexError, TypeError, ValueError):
-            content = None
-        if isinstance(content, str) and content.strip():
-            return clean_bangla_response(content.strip())
-        last_issue = f"{model_name} returned an empty response."
-        LOGGER.warning("%s model fallback: %s", provider_name, last_issue)
-    raise OpenRouterUnavailableError(
-        f"No {provider_name} model could answer. Last result: {last_issue}"
+        except (GroqUnavailableError, requests.RequestException) as exc:
+            LOGGER.warning("Groq chat fallback failed: %s", exc)
+    else:
+        LOGGER.info("No saved Groq key is available for chat fallback.")
+
+    LOGGER.warning(
+        "Gemini and Groq are unavailable; using local schedule fallback. %s",
+        last_issue,
     )
+    if structured_output:
+        return json.dumps(
+            _classify_local_voice_command(question, local_now),
+            ensure_ascii=False,
+        )
+    if is_schedule_query(question):
+        return build_local_schedule_response(
+            question,
+            local_now,
+            target_date=target_day,
+        )
+    if re.search(r"[\u0980-\u09ff]", question):
+        return "ইন্টারনেট সংযোগ পাওয়া যাচ্ছে না, তবে তোমার সংরক্ষিত সময়সূচি থেকে সাহায্য করছি।"
+    return (
+        "Gemini and Groq are unavailable. I can still help with your saved "
+        "schedule and tasks."
+    )
+
+
+def classify_voice_command(
+    question: str,
+    api_key: str,
+    model: str,
+    now: datetime | None = None,
+    on_gemini_error: Callable[[str], None] | None = None,
+) -> dict[str, Any]:
+    local_now = now or datetime.now(TIMEZONE)
+    local_now = (
+        local_now.replace(tzinfo=TIMEZONE)
+        if local_now.tzinfo is None
+        else local_now.astimezone(TIMEZONE)
+    )
+    if is_task_completion_request(question):
+        return _match_task_completion(question, local_now)
+
+    tasks = [
+        {
+            "task_id": int(task["id"]),
+            "title": task["title"],
+            "category": task["category"],
+            "status": task["status"],
+            "deadline": task.get("deadline"),
+        }
+        for task in database.get_tasks(include_done=False)
+    ]
+    weekly_classes = [
+        {
+            "class_id": int(item["id"]),
+            "title": item["course"],
+            "weekday": int(item["weekday"]),
+            "weekdays": item.get("weekdays"),
+            "event_date": item.get("event_date"),
+            "start_time": item["start_time"],
+            "end_time": item["end_time"],
+            "is_fixed_class": bool(item.get("is_fixed_class")),
+        }
+        for item in database.get_weekly_classes()
+    ]
+    schedules = [
+        {
+            "schedule_id": int(item["id"]),
+            "task_id": item.get("task_id"),
+            "title": item.get("title") or item.get("class_course"),
+            "category": item.get("category") or item.get("event_type"),
+            "start_time": item["start_time"],
+            "end_time": item["end_time"],
+            "is_fixed_class": bool(item.get("class_is_fixed")),
+        }
+        for item in database.get_schedules()
+    ]
+    inventory = json.dumps(
+        {
+            "current_date_time": local_now.isoformat(),
+            "timezone": "Asia/Dhaka",
+            "tasks": tasks,
+            "weekly_classes": weekly_classes,
+            "dated_schedules": schedules,
+        },
+        ensure_ascii=False,
+    )
+    response = ask_gemini(
+        question,
+        api_key,
+        model,
+        context=inventory,
+        now=local_now,
+        structured_output=True,
+        on_gemini_error=on_gemini_error,
+    ).strip()
+    if response.startswith("```"):
+        response = re.sub(r"^```(?:json)?\s*|\s*```$", "", response, flags=re.IGNORECASE)
+    try:
+        payload = json.loads(response)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError("The AI returned an invalid voice action.") from exc
+    if not isinstance(payload, dict) or payload.get("action") not in {
+        "ADD_SCHEDULE",
+        "EDIT_SCHEDULE",
+        "CANCEL_SCHEDULE",
+        "MARK_COMPLETE",
+        "QUERY_SCHEDULE",
+    }:
+        raise RuntimeError("The AI returned an unsupported voice action.")
+    return payload
 
 
 _BANGLA_WEEKDAY_NAMES = (
@@ -1293,6 +1349,435 @@ def extract_target_date(
     return None
 
 
+_COMPLETION_PHRASE_PATTERN = re.compile(
+    r"\b(?:done|completed?|finished|mark\s+done)\b|"
+    r"(?:কমপ্লিট|সম্পন্ন|শেষ|হয়ে\s*গেছে|হয়ে\s*গেছে|করে\s*ফেলেছি)",
+    re.IGNORECASE,
+)
+_COMPLETION_TITLE_STOPWORDS = {
+    "স্যার",
+    "আজ",
+    "আজকে",
+    "আজকের",
+    "কাল",
+    "কালকে",
+    "কালকের",
+    "আগামীকাল",
+    "পরশু",
+    "kal",
+    "kalke",
+    "kalker",
+    "ajke",
+    "ajker",
+    "porshu",
+    "kore",
+    "dao",
+    "koro",
+    "যে",
+    "ছিল",
+    "সেটা",
+    "এটা",
+    "কাজ",
+    "কাজটা",
+    "কাজটি",
+    "টা",
+    "টি",
+    "থেকে",
+    "পর্যন্ত",
+    "সময়",
+    "সময়টা",
+    "কাজের",
+    "বিকেল",
+    "সকাল",
+    "দুপুর",
+    "রাত",
+    "সন্ধ্যা",
+    "যোগ",
+    "কর",
+    "করো",
+    "করে",
+    "দাও",
+    "দিয়ে",
+    "দিয়ে",
+    "অ্যাড",
+    "শিডিউল",
+    "ক্যানসেল",
+    "বাতিল",
+    "ডিলিট",
+    "মুছে",
+    "করতে",
+    "দরকার",
+    "please",
+    "add",
+    "create",
+    "schedule",
+    "book",
+    "cancel",
+    "delete",
+    "remove",
+    "tomorrow",
+    "yesterday",
+    "on",
+    "at",
+    "from",
+    "to",
+    "until",
+    "please",
+    "the",
+    "that",
+    "was",
+    "task",
+    "work",
+    "today",
+    "completed",
+    "complete",
+    "done",
+    "finished",
+}
+
+
+def is_task_completion_request(text: str) -> bool:
+    return _COMPLETION_PHRASE_PATTERN.search(text.casefold()) is not None
+
+
+def _completion_title_tokens(text: str) -> set[str]:
+    normalized = text.casefold().translate(_ASCII_DIGIT_TRANSLATION)
+    normalized = re.sub(r"[^\w\s\u0980-\u09ff]", " ", normalized)
+    tokens: set[str] = set()
+    for token in normalized.split():
+        if token.isdigit():
+            continue
+        if token.startswith("ম্যাথ"):
+            token = "math"
+        elif token.startswith(("প্রাকটিস", "প্র্যাকটিস", "প্র্যাক্টিস")):
+            token = "practice"
+        elif token.startswith("প্রজেক্ট"):
+            token = "project"
+        elif token.startswith("অ্যাসাইনমেন্ট"):
+            token = "assignment"
+        elif token.startswith(("এক্সাম", "পরীক্ষা")):
+            token = "exam"
+        elif token.startswith(("ক্লাস", "ক্লাসের")):
+            token = "class"
+        elif token.startswith("মিটিং"):
+            token = "meeting"
+        if token not in _COMPLETION_TITLE_STOPWORDS and len(token) > 1:
+            tokens.add(token)
+    return tokens
+
+
+def _spoken_clock_times(text: str) -> list[tuple[int, int, str | None]]:
+    normalized = text.casefold().translate(_ASCII_DIGIT_TRANSLATION)
+    pattern = re.compile(
+        r"(?<!\d)(?P<hour>\d{1,2})\s*:\s*(?P<minute>\d{2})(?!\d)|"
+        r"(?<!\d)(?P<bangla_hour>\d{1,2})\s*টা"
+        r"(?:\s*(?P<bangla_minute>\d{1,2})\s*মিনিট)?|"
+        r"(?<!\d)(?P<meridiem_hour>\d{1,2})\s*"
+        r"(?P<meridiem>am|pm)\b"
+    )
+    results: list[tuple[int, int, str | None]] = []
+    for match in pattern.finditer(normalized):
+        hour = int(
+            match.group("hour")
+            or match.group("bangla_hour")
+            or match.group("meridiem_hour")
+        )
+        minute = int(match.group("minute") or match.group("bangla_minute") or 0)
+        if hour > 23 or minute > 59:
+            continue
+        nearby = normalized[max(0, match.start() - 15) : match.end() + 15]
+        if match.group("meridiem") == "am" or "সকাল" in nearby or "ভোর" in nearby:
+            period = "AM"
+        elif (
+            match.group("meridiem") == "pm"
+            or any(
+                daypart in nearby
+                for daypart in ("দুপুর", "বিকেল", "সন্ধ্যা", "রাত")
+            )
+        ):
+            period = "PM"
+        else:
+            period = None
+        results.append((hour, minute, period))
+    return results
+
+
+def _schedule_time_matches(
+    spoken_times: list[tuple[int, int, str | None]],
+    start_time: str,
+    end_time: str,
+) -> bool:
+    def matches(spoken: tuple[int, int, str | None], value: str) -> bool:
+        scheduled = datetime.fromisoformat(value)
+        hour, minute, period = spoken
+        if period == "AM":
+            hour = hour % 12
+        elif period == "PM":
+            hour = (hour % 12) + 12
+        else:
+            return scheduled.minute == minute and scheduled.hour % 12 == hour % 12
+        return scheduled.hour == hour and scheduled.minute == minute
+
+    if len(spoken_times) > 1:
+        return matches(spoken_times[0], start_time) and matches(
+            spoken_times[-1], end_time
+        )
+    if spoken_times:
+        return matches(spoken_times[0], start_time) or matches(
+            spoken_times[0], end_time
+        )
+    return True
+
+
+def _match_task_completion(
+    question: str,
+    local_now: datetime,
+) -> dict[str, Any]:
+    target_day = extract_target_date(question, local_now) or local_now.date()
+    utterance_tokens = _completion_title_tokens(question)
+    spoken_times = _spoken_clock_times(question)
+    matches: list[tuple[float, dict[str, Any]]] = []
+    if utterance_tokens:
+        for item in database.get_schedules(target_day):
+            if (
+                item.get("task_id") is None
+                or item.get("class_is_fixed")
+                or str(item.get("task_status") or "").casefold()
+                in {"done", "completed"}
+            ):
+                continue
+            title_tokens = _completion_title_tokens(str(item.get("title") or ""))
+            if not title_tokens:
+                continue
+            overlap = len(title_tokens & utterance_tokens) / len(title_tokens)
+            if overlap < 0.6:
+                continue
+            if not _schedule_time_matches(
+                spoken_times,
+                str(item["start_time"]),
+                str(item["end_time"]),
+            ):
+                continue
+            matches.append((overlap, item))
+
+    matches.sort(key=lambda result: result[0], reverse=True)
+    best = matches[0][0] if matches else 0
+    best_matches = [item for score, item in matches if score == best and score > 0]
+    if len(best_matches) == 1:
+        item = best_matches[0]
+        title = str(item.get("title") or "কাজ")
+        display_title = (
+            "ম্যাথ প্র্যাকটিস"
+            if _completion_title_tokens(title) == {"math", "practice"}
+            else title
+        )
+        return {
+            "action": "MARK_COMPLETE",
+            "task_id": int(item["task_id"]),
+            "target_title": title,
+            "display_title": display_title,
+            "target_date": target_day.isoformat(),
+            "match_status": "matched",
+        }
+    return {
+        "action": "MARK_COMPLETE",
+        "task_id": None,
+        "target_date": target_day.isoformat(),
+        "match_status": "ambiguous" if best_matches else "not_found",
+    }
+
+
+def _local_schedule_title(question: str) -> str:
+    title = question.casefold().translate(_ASCII_DIGIT_TRANSLATION)
+    title = re.sub(
+        r"(?<!\d)\d{1,2}\s*:\s*\d{2}(?:\s*(?:am|pm))?"
+        r"|\d{1,2}\s*টা(?:\s*\d{1,2}\s*মিনিট)?"
+        r"|\d{1,2}\s*(?:am|pm)\b",
+        " ",
+        title,
+        flags=re.IGNORECASE,
+    )
+    title = re.sub(
+        r"\b(?:today|tomorrow|day after tomorrow|monday|tuesday|wednesday|"
+        r"thursday|friday|saturday|sunday|am|pm|at|from|to|until|on|"
+        r"add|create|schedule|book|please|high|medium|low|priority)\b|"
+        r"(?:আজ(?:কে|কের)?|আগামীকাল|কাল(?:কে|কের)?|পরশু|সোমবার|মঙ্গলবার|"
+        r"বুধবার|বৃহস্পতিবার|শুক্রবার|শনিবার|রবিবার|সকাল|ভোর|দুপুর|বিকেল|"
+        r"সন্ধ্যা|রাত|থেকে|পর্যন্ত|যোগ(?:\s*কর(?:ো|ে)?)?|অ্যাড|"
+        r"শিডিউল(?:\s*কর(?:ো|ে)?)?|রাখো|উচ্চ|মাঝারি|নিম্ন|প্রায়োরিটি)",
+        " ",
+        title,
+        flags=re.IGNORECASE,
+    )
+    title = re.sub(
+        r"(?<!\d)\d{1,2}\s*(?:তারিখ(?:ে|ের)?|তারিকে|tarik(?:h)?|tarikh)",
+        " ",
+        title,
+        flags=re.IGNORECASE,
+    )
+    words = [
+        word
+        for word in re.sub(r"[^\w\s\u0980-\u09ff]", " ", title).split()
+        if _completion_title_tokens(word)
+    ]
+    return " ".join(words).title()
+
+
+def _local_schedule_time(value: tuple[int, int, str | None]) -> time | None:
+    hour, minute, period = value
+    if period == "AM":
+        hour = hour % 12
+    elif period == "PM":
+        hour = (hour % 12) + 12
+    elif hour > 12:
+        pass
+    else:
+        return None
+    return time(hour, minute)
+
+
+def _local_action_query(response: str, target_day: date) -> dict[str, Any]:
+    return {
+        "action": "QUERY_SCHEDULE",
+        "response": response,
+        "target_date": target_day.isoformat(),
+    }
+
+
+def _classify_local_voice_command(
+    question: str,
+    local_now: datetime,
+) -> dict[str, Any]:
+    target_day = extract_target_date(question, local_now) or local_now.date()
+    if is_task_completion_request(question):
+        return _match_task_completion(question, local_now)
+
+    cancel_request = re.search(
+        r"\b(?:cancel|delete|remove)\b|(?:ক্যানসেল|বাতিল|ডিলিট|মুছে(?:\s*দাও)?|"
+        r"সরিয়ে\s*দাও|সরিয়ে\s*দাও)",
+        question,
+        re.IGNORECASE,
+    )
+    if cancel_request:
+        target_tokens = _completion_title_tokens(question)
+        spoken_times = _spoken_clock_times(question)
+        candidates: list[tuple[float, dict[str, Any]]] = []
+        for item in database.get_schedules(target_day):
+            if (
+                item.get("task_id") is None
+                or item.get("class_is_fixed")
+                or str(item.get("task_status") or "").casefold()
+                in {"done", "completed"}
+            ):
+                continue
+            title_tokens = _completion_title_tokens(str(item.get("title") or ""))
+            overlap = (
+                len(title_tokens & target_tokens) / len(title_tokens)
+                if title_tokens
+                else 0
+            )
+            if overlap < 0.6 or not _schedule_time_matches(
+                spoken_times,
+                str(item["start_time"]),
+                str(item["end_time"]),
+            ):
+                continue
+            candidates.append((overlap, item))
+        if candidates:
+            highest = max(score for score, _ in candidates)
+            matches = [item for score, item in candidates if score == highest]
+            if len(matches) == 1:
+                item = matches[0]
+                return {
+                    "action": "CANCEL_SCHEDULE",
+                    "target_title": str(item["title"]),
+                    "target_date": target_day.isoformat(),
+                    "confirmed_fixed": False,
+                }
+            return _local_action_query(
+                "একাধিক কাজ মিলে যাচ্ছে। কোন কাজটি বাতিল করব, নাম বা সময় বলো।",
+                target_day,
+            )
+        return _local_action_query(
+            "কোন কাজটি বাতিল করতে চাও বুঝতে পারিনি। কাজের নাম বা সময় বলো।",
+            target_day,
+        )
+
+    add_request = re.search(
+        r"\b(?:add|create|book)\b|"
+        r"(?:যোগ\s*কর|অ্যাড|শিডিউল\s*কর|রুটিনে\s*রাখ|রাখো)",
+        question,
+        re.IGNORECASE,
+    )
+    if add_request:
+        category_options = (
+            ("Assignment", ("assignment", "অ্যাসাইনমেন্ট")),
+            ("Project", ("project", "প্রজেক্ট")),
+            ("Exam", ("exam", "পরীক্ষা", "এক্সাম")),
+            ("Class", ("class", "ক্লাস")),
+            ("Personal", ("personal", "ব্যক্তিগত")),
+            ("Study", ("study", "পড়াশোনা", "পড়াশোনা", "পড়ার", "পড়ার")),
+        )
+        lowered = question.casefold()
+        category = next(
+            (
+                label
+                for label, terms in category_options
+                if any(term in lowered for term in terms)
+            ),
+            "Personal",
+        )
+        title = _local_schedule_title(question)
+        spoken_times = _spoken_clock_times(question)
+        if not title or not spoken_times:
+            return _local_action_query(
+                "কাজটি যোগ করতে নাম ও শুরুর সময়টা বলো।",
+                target_day,
+            )
+        start = _local_schedule_time(spoken_times[0])
+        if len(spoken_times) > 1:
+            end = _local_schedule_time(spoken_times[-1])
+        elif start:
+            end_minutes = start.hour * 60 + start.minute + 60
+            end = (
+                time(end_minutes // 60, end_minutes % 60)
+                if end_minutes < 24 * 60
+                else None
+            )
+        else:
+            end = None
+        if start is None or end is None or end <= start:
+            return _local_action_query(
+                "সময়টা সকাল, বিকেল বা রাতসহ আবার বলো, তাহলে ঠিকভাবে যোগ করতে পারব।",
+                target_day,
+            )
+        priority = "High" if re.search(r"\bhigh\b|জরুরি|উচ্চ", lowered) else "Medium"
+        return {
+            "action": "ADD_SCHEDULE",
+            "title": title,
+            "category": category,
+            "date": target_day.isoformat(),
+            "start_time": start.strftime("%H:%M"),
+            "end_time": end.strftime("%H:%M"),
+            "priority": priority,
+        }
+
+    if is_schedule_query(question):
+        return _local_action_query(
+            build_local_schedule_response(
+                question,
+                local_now,
+                target_date=extract_target_date(question, local_now),
+            ),
+            target_day,
+        )
+    if re.search(r"[\u0980-\u09ff]", question):
+        reply = "ইন্টারনেট সংযোগ পাওয়া যাচ্ছে না। কাজটি যোগ বা বাতিল করতে নাম ও সময় বলো।"
+    else:
+        reply = "Gemini and Groq are unavailable. Please include a task name and time."
+    return _local_action_query(reply, target_day)
+
+
 def is_schedule_query(question: str) -> bool:
     lowered = question.casefold()
     return bool(
@@ -1310,6 +1795,21 @@ def is_schedule_query(question: str) -> bool:
             r"ফ্রি সময়|সোমবার|মঙ্গলবার|বুধবার|বৃহস্পতিবার|শুক্রবার|শনিবার|"
             r"রবিবার|জমা|ডেডলাইন)",
             lowered,
+        )
+    )
+
+
+def is_voice_mutation_request(text: str) -> bool:
+    return bool(
+        is_task_completion_request(text)
+        or re.search(
+            r"\b(?:add|create|edit|change|update|move|reschedule|cancel|delete|"
+            r"remove)\b|\b(?:schedule|book)\s+(?:an?\s+)?(?:class|meeting|"
+            r"study|assignment|project|exam|task)\b|"
+            r"(?:যোগ কর|অ্যাড|শিডিউল কর|রাখো|বদল|চেঞ্জ|পরিবর্তন|"
+            r"ক্যানসেল|বাতিল|ডিলিট|মুছে)",
+            text,
+            re.IGNORECASE,
         )
     )
 
@@ -1602,6 +2102,30 @@ def _speech_recognition_module() -> Any:
     return sr
 
 
+def _audio_meets_minimum_duration(audio: Any) -> bool:
+    try:
+        frame_data = audio.frame_data
+        if not isinstance(frame_data, (bytes, bytearray, memoryview)):
+            return True
+        sample_rate = int(audio.sample_rate)
+        sample_width = int(audio.sample_width)
+    except AttributeError:
+        return True
+    except (TypeError, ValueError):
+        return False
+    bytes_per_second = sample_rate * sample_width
+    if bytes_per_second <= 0:
+        return False
+    return len(frame_data) / bytes_per_second >= 0.85
+
+
+def _is_valid_stt_transcript(transcript: str) -> bool:
+    if _INVALID_TRANSCRIPT_PATTERN.search(transcript):
+        return False
+    normalized = transcript.casefold()
+    return not any(phrase in normalized for phrase in _WHISPER_NOISE_PHRASES)
+
+
 def _recognize_google(
     audio: Any, recognizer: Any, language: str, sr: Any
 ) -> tuple[str | None, Exception | None]:
@@ -1616,6 +2140,9 @@ def _recognize_google(
             str(exc),
         )
         return None, exc
+    if transcript and not _is_valid_stt_transcript(transcript):
+        LOGGER.warning("Discarded STT transcript containing unsupported script/noise.")
+        return None, None
     return (transcript or None), None
 
 
@@ -1625,7 +2152,13 @@ def _recognize_with_groq(audio: Any, api_key: str) -> str:
         response = requests.post(
             GROQ_TRANSCRIPT_URL,
             headers={"Authorization": f"Bearer {api_key.strip()}"},
-            data={"model": "whisper-large-v3"},
+            data={
+                "model": "whisper-large-v3-turbo",
+                "language": "bn",
+                "prompt": (
+                    "Hey Ash, schedule, class, assignment, আজকের শিডিউল, রুটিন"
+                ),
+            },
             files={"file": ("ash-command.wav", wav_buffer, "audio/wav")},
             timeout=(5, 45),
         )
@@ -1639,7 +2172,10 @@ def _recognize_with_groq(audio: Any, api_key: str) -> str:
     transcript = payload.get("text") if isinstance(payload, dict) else None
     if not isinstance(transcript, str) or not transcript.strip():
         raise RuntimeError("Groq STT returned an empty transcript.")
-    return transcript.strip()
+    transcript = transcript.strip()
+    if not _is_valid_stt_transcript(transcript):
+        raise RuntimeError("Groq STT returned a rejected script/noise transcript.")
+    return transcript
 
 
 def _recognize_offline(
@@ -1656,6 +2192,9 @@ def _recognize_offline(
             str(exc),
         )
         return None
+    if transcript and not _is_valid_stt_transcript(transcript):
+        LOGGER.warning("Discarded offline STT transcript containing unsupported script/noise.")
+        return None
     return transcript or None
 
 
@@ -1671,14 +2210,23 @@ def _get_groq_stt_key_for_fallback() -> str:
         return ""
 
 
-def _recognize(audio: Any, recognizer: Any, groq_api_key: str = "") -> str:
+def _recognize(
+    audio: Any,
+    recognizer: Any,
+    groq_api_key: str = "",
+    languages: tuple[str, ...] = ("bn-BD",),
+) -> str:
+    if not _audio_meets_minimum_duration(audio):
+        LOGGER.debug("Discarded audio shorter than the minimum speech duration.")
+        return ""
     sr = _speech_recognition_module()
     request_errors: list[Exception] = []
-    transcript, error = _recognize_google(audio, recognizer, "bn-BD", sr)
-    if transcript:
-        return transcript
-    if error is not None:
-        request_errors.append(error)
+    for language in languages:
+        transcript, error = _recognize_google(audio, recognizer, language, sr)
+        if transcript:
+            return transcript
+        if error is not None:
+            request_errors.append(error)
 
     api_key = groq_api_key or _get_groq_stt_key_for_fallback()
     if api_key:
@@ -1712,6 +2260,10 @@ _WAKE_WORD_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
+VOICE_PAUSE_THRESHOLD = 1.2
+VOICE_NON_SPEAKING_DURATION = 0.5
+VOICE_PHRASE_TIME_LIMIT = 20
+VOICE_FOLLOW_UP_TIMEOUT = 8
 
 def extract_wake_command(text: str) -> str | None:
     match = _WAKE_WORD_PATTERN.search(text)
@@ -1744,6 +2296,9 @@ def needs_follow_up(command: str) -> bool:
 def _recognize_wake_word(
     audio: Any, recognizer: Any, groq_api_key: str = ""
 ) -> str:
+    if not _audio_meets_minimum_duration(audio):
+        LOGGER.debug("Discarded wake-word audio shorter than the minimum duration.")
+        return ""
     sr = _speech_recognition_module()
     request_errors: list[Exception] = []
     transcript, error = _recognize_google(audio, recognizer, "bn-BD", sr)
@@ -1792,16 +2347,17 @@ class _StopAwareStream:
         with self._lock:
             if self._closed or self._stop_event.is_set():
                 raise _WakeListenerStopped()
-            stream = self._stream
-        return stream.read(size)
+            return self._stream.read(size)
 
     def close(self) -> None:
         with self._lock:
             if self._closed:
                 return
             self._closed = True
-            stream = self._stream
-        stream.close()
+            try:
+                self._stream.close()
+            except Exception:
+                LOGGER.exception("Could not close the active microphone stream.")
 
 
 def stop_wake_listener() -> None:
@@ -1828,6 +2384,7 @@ def listen_for_wake_word(
     on_heard: Any | None = None,
     direct_mode_enabled: Callable[[], bool] | None = None,
     on_listening: Callable[[], None] | None = None,
+    listener_enabled: Callable[[], bool] | None = None,
 ) -> None:
     global _ACTIVE_WAKE_STREAM
     try:
@@ -1839,60 +2396,102 @@ def listen_for_wake_word(
         return
 
     recognizer = sr.Recognizer()
-    recognizer.pause_threshold = 0.8
-    recognizer.non_speaking_duration = 0.4
-    recognizer.energy_threshold = 400
+    recognizer.pause_threshold = VOICE_PAUSE_THRESHOLD
+    recognizer.non_speaking_duration = VOICE_NON_SPEAKING_DURATION
+    recognizer.energy_threshold = _mic_energy_threshold()
     recognizer.dynamic_energy_threshold = True
     recognizer.dynamic_energy_adjustment_damping = 0.15
     wake_stream: _StopAwareStream | None = None
     try:
-        with sr.Microphone(sample_rate=16000) as source:
-            wake_stream = _StopAwareStream(source.stream, stop_event)
-            source.stream = wake_stream
-            with _ACTIVE_WAKE_STREAM_LOCK:
-                _ACTIVE_WAKE_STREAM = wake_stream
-            if on_listening is not None:
-                on_listening()
-            recognizer.adjust_for_ambient_noise(source, duration=0.5)
-            recognizer.energy_threshold = 400
-            while not stop_event.is_set():
-                if busy_event.wait(0.1):
-                    continue
-                try:
-                    with microphone_lock:
-                        if stop_event.is_set() or busy_event.is_set():
-                            continue
-                        audio = recognizer.listen(
-                            source, timeout=1.5, phrase_time_limit=6
+        with _MICROPHONE_SESSION_LOCK:
+            with sr.Microphone(sample_rate=16000) as source:
+                wake_stream = _StopAwareStream(source.stream, stop_event)
+                source.stream = wake_stream
+                with _ACTIVE_WAKE_STREAM_LOCK:
+                    _ACTIVE_WAKE_STREAM = wake_stream
+                if on_listening is not None:
+                    on_listening()
+                recognizer.adjust_for_ambient_noise(source, duration=0.5)
+                recognizer.energy_threshold = _mic_energy_threshold()
+                while not stop_event.is_set():
+                    if listener_enabled is not None and not listener_enabled():
+                        busy_event.wait(0.1)
+                        continue
+                    if busy_event.wait(0.1):
+                        continue
+                    recognizer.energy_threshold = _mic_energy_threshold()
+                    try:
+                        with microphone_lock:
+                            if (
+                                stop_event.is_set()
+                                or busy_event.is_set()
+                                or (
+                                    listener_enabled is not None
+                                    and not listener_enabled()
+                                )
+                            ):
+                                continue
+                            audio = recognizer.listen(
+                                source,
+                                timeout=1.5,
+                                phrase_time_limit=VOICE_PHRASE_TIME_LIMIT,
+                            )
+                    except sr.WaitTimeoutError:
+                        continue
+                    except _WakeListenerStopped:
+                        if stop_event.is_set():
+                            break
+                        raise
+                    except Exception as exc:
+                        if stop_event.is_set():
+                            break
+                        LOGGER.exception("Microphone audio capture failed.")
+                        on_error(
+                            f"Microphone audio capture failed "
+                            f"({type(exc).__name__}): {exc}"
                         )
-                except sr.WaitTimeoutError:
-                    continue
-                if stop_event.is_set() or busy_event.is_set():
-                    continue
-                try:
-                    transcript = _recognize_wake_word(audio, recognizer)
-                except RuntimeError as exc:
-                    LOGGER.warning(
-                        "Ash transcription failed (%s): %s",
-                        type(exc).__name__,
-                        str(exc),
-                    )
+                        return
+                    if (
+                        stop_event.is_set()
+                        or busy_event.is_set()
+                        or (
+                            listener_enabled is not None
+                            and not listener_enabled()
+                        )
+                    ):
+                        continue
+                    try:
+                        transcript = _recognize_wake_word(audio, recognizer)
+                    except RuntimeError as exc:
+                        LOGGER.warning(
+                            "Ash transcription failed (%s): %s",
+                            type(exc).__name__,
+                            str(exc),
+                        )
+                        if on_heard is not None:
+                            on_heard(f"Transcription failed: {exc}")
+                        continue
+                    if not transcript or not _is_meaningful_transcript(transcript):
+                        continue
+                    _print_heard(transcript)
                     if on_heard is not None:
-                        on_heard(f"Transcription failed: {exc}")
-                    continue
-                if not transcript or not _is_meaningful_transcript(transcript):
-                    continue
-                _print_heard(transcript)
-                if on_heard is not None:
-                    on_heard(transcript)
-                has_wake_word = _has_wake_word(transcript)
-                direct_mode = (
-                    direct_mode_enabled is not None
-                    and direct_mode_enabled()
-                )
-                if has_wake_word or direct_mode:
-                    busy_event.set()
-                    on_wake(source, recognizer, transcript)
+                        on_heard(transcript)
+                    has_wake_word = _has_wake_word(transcript)
+                    direct_mode = (
+                        direct_mode_enabled is not None
+                        and direct_mode_enabled()
+                    )
+                    if has_wake_word or direct_mode:
+                        busy_event.set()
+                        on_wake(source, recognizer, transcript)
+    except _WakeListenerStopped:
+        if not stop_event.is_set():
+            LOGGER.warning("Microphone stream stopped unexpectedly.")
+            on_error("Microphone stream stopped unexpectedly.")
+    except Exception as exc:
+        if not stop_event.is_set():
+            LOGGER.exception("Could not initialize or use the microphone.")
+            on_error(f"Microphone access failed ({type(exc).__name__}): {exc}")
     finally:
         with _ACTIVE_WAKE_STREAM_LOCK:
             if _ACTIVE_WAKE_STREAM is wake_stream:
@@ -1904,13 +2503,152 @@ def listen_after_wake(
     recognizer: Any,
     stop_event: threading.Event,
 ) -> str:
-    audio = recognizer.listen(source, timeout=1.5, phrase_time_limit=6)
+    recognizer.pause_threshold = VOICE_PAUSE_THRESHOLD
+    recognizer.non_speaking_duration = VOICE_NON_SPEAKING_DURATION
+    audio = recognizer.listen(
+        source,
+        timeout=VOICE_FOLLOW_UP_TIMEOUT,
+        phrase_time_limit=VOICE_PHRASE_TIME_LIMIT,
+    )
     if stop_event.is_set():
         return ""
     transcript = _recognize(
         audio, recognizer, _get_groq_stt_key_for_fallback()
     ).strip()
     return transcript if _is_meaningful_transcript(transcript) else ""
+
+
+def listen_for_task_checkin(
+    stop_event: threading.Event,
+    timeout: float = 15.0,
+) -> str:
+    if stop_event.is_set():
+        return ""
+    sr = _speech_recognition_module()
+    recognizer = sr.Recognizer()
+    recognizer.pause_threshold = VOICE_PAUSE_THRESHOLD
+    recognizer.non_speaking_duration = VOICE_NON_SPEAKING_DURATION
+    try:
+        with _MICROPHONE_SESSION_LOCK:
+            with sr.Microphone(sample_rate=16000) as source:
+                recognizer.adjust_for_ambient_noise(source, duration=0.25)
+                recognizer.energy_threshold = _mic_energy_threshold()
+                audio = recognizer.listen(
+                    source,
+                    timeout=timeout,
+                    phrase_time_limit=VOICE_PHRASE_TIME_LIMIT,
+                )
+    except sr.WaitTimeoutError:
+        return ""
+    except Exception as exc:
+        LOGGER.exception("Task check-in microphone capture failed.")
+        raise RuntimeError(
+            f"Task check-in microphone access failed ({type(exc).__name__}): {exc}"
+        ) from exc
+    if stop_event.is_set():
+        return ""
+    return _recognize(
+        audio,
+        recognizer,
+        _get_groq_stt_key_for_fallback(),
+        languages=("bn-BD", "en-US"),
+    ).strip()
+
+
+def classify_task_completion(transcript: str) -> bool | None:
+    normalized = transcript.casefold().strip()
+    if not normalized:
+        return None
+    negative_phrases = (
+        "না",
+        "হয়নি",
+        "হয়নি",
+        "হয় নাই",
+        "হয় নাই",
+        "শেষ হয়নি",
+        "শেষ হয়নি",
+        "not yet",
+        "not done",
+        "not finished",
+        "not completed",
+        "no",
+    )
+    if any(phrase in normalized for phrase in negative_phrases):
+        return False
+    if any(
+        phrase in normalized
+        for phrase in (
+            "হ্যাঁ",
+            "হ্যা",
+            "হয়ে গেছে",
+            "হয়ে গেছে",
+            "সম্পন্ন",
+            "কমপ্লিট",
+        )
+    ) or re.search(r"\b(?:yes|yeah|yep|done|finished|completed)\b", normalized):
+        return True
+    return None
+
+
+def parse_duration_minutes(transcript: str) -> int | None:
+    normalized = transcript.casefold().translate(
+        str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
+    )
+    if any(
+        phrase in normalized
+        for phrase in ("half an hour", "half hour", "আধা ঘণ্টা", "আধা ঘন্টা")
+    ):
+        return 30
+    if "দেড় ঘণ্টা" in normalized or "দেড় ঘন্টা" in normalized:
+        return 90
+    if "আড়াই ঘণ্টা" in normalized or "আড়াই ঘন্টা" in normalized:
+        return 150
+
+    number_words = {
+        "এক": 1,
+        "একটি": 1,
+        "দুই": 2,
+        "দু": 2,
+        "তিন": 3,
+        "চার": 4,
+        "পাঁচ": 5,
+        "দশ": 10,
+        "পনেরো": 15,
+        "বিশ": 20,
+        "ত্রিশ": 30,
+        "চল্লিশ": 40,
+        "পঞ্চাশ": 50,
+    }
+    unit_pattern = r"(?:minutes?|mins?|মিনিট|hours?|hrs?|ঘণ্টা|ঘন্টা)"
+    match = re.search(
+        rf"(?P<amount>\d+(?:\.\d+)?)\s*(?P<unit>{unit_pattern})",
+        normalized,
+    )
+    amount: float | None = None
+    unit = ""
+    if match is not None:
+        amount = float(match.group("amount"))
+        unit = match.group("unit")
+    else:
+        for word, value in number_words.items():
+            match = re.search(
+                rf"(?<!\w){re.escape(word)}\s*(?P<unit>{unit_pattern})",
+                normalized,
+            )
+            if match is not None:
+                amount = float(value)
+                unit = match.group("unit")
+                break
+    if amount is None:
+        return None
+    minutes = (
+        round(amount * 60)
+        if unit.startswith(("hour", "hr", "ঘণ্টা", "ঘন্টা"))
+        else round(amount)
+    )
+    if not 1 <= minutes <= 10080:
+        return None
+    return minutes
 
 
 def play_listening_chime() -> None:
@@ -2032,6 +2770,30 @@ def initialize_audio() -> bool:
 
 def speak_offline(text: str, stop_event: threading.Event) -> None:
     _speak_offline(text, stop_event)
+
+
+def select_female_pyttsx3_voice(engine: Any) -> bool:
+    voices = engine.getProperty("voices") or []
+    preferred_terms = (
+        "female",
+        "zira",
+        "hazel",
+        "aria",
+        "heera",
+        "samantha",
+        "tessa",
+        "susan",
+    )
+    for voice in voices:
+        identity = " ".join(
+            str(getattr(voice, field, "") or "")
+            for field in ("name", "id")
+        ).casefold()
+        voice_id = getattr(voice, "id", None)
+        if voice_id and any(term in identity for term in preferred_terms):
+            engine.setProperty("voice", voice_id)
+            return True
+    return False
 
 
 _EMOJI_CODEPOINT_RANGES = (
@@ -2239,8 +3001,7 @@ def prepare_text_for_tts(text: str) -> str:
     if has_bangla and prepared and prepared[-1] not in "।?!":
         prepared += "।"
     if has_bangla:
-        prepared = re.sub(r"([।?!])\s*", r"\1 ... ", prepared)
-        prepared = re.sub(r"(?:\s*\.\.\.){2,}", " ...", prepared)
+        prepared = re.sub(r"\.{2,}", "।", prepared)
     prepared = re.sub(r"\s+", " ", prepared).strip()
     return prepared
 
@@ -2515,6 +3276,12 @@ def _speak_offline(text: str, stop_event: threading.Event) -> None:
     with _SPEECH_LOCK:
         _SPEECH_ENGINE = engine
     try:
+        if not select_female_pyttsx3_voice(engine):
+            LOGGER.warning(
+                "No recognized female offline speech voice is installed; "
+                "skipping offline speech."
+            )
+            return
         engine.say(text)
         engine.runAndWait()
     finally:

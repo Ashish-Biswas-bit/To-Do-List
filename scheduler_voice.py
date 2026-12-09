@@ -15,9 +15,12 @@ from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
 import database
+from ash_assistant import select_female_pyttsx3_voice
+from time_utils import format_time_12h
 
 LOGGER = logging.getLogger(__name__)
 JOB_PREFIX = "planner-alarm:"
+CHECKIN_JOB_PREFIX = "planner-checkin:"
 LEAD_PREFIXES = {
     "class": "class",
     "assignment": "assignment",
@@ -34,9 +37,11 @@ class VoiceNotifier:
         on_event: Callable[[dict[str, object]], None] | None = None,
         on_alarm: Callable[[dict[str, object], str], None] | None = None,
         interval_seconds: int = 30,
+        on_checkin: Callable[[int, int], None] | None = None,
     ) -> None:
         self.on_event = on_event
         self.on_alarm = on_alarm
+        self.on_checkin = on_checkin
         self.interval_seconds = interval_seconds
         self.scheduler: Any = None
         self.timezone = ZoneInfo("Asia/Dhaka")
@@ -47,6 +52,7 @@ class VoiceNotifier:
         self._voice_channel: Any = None
         self._tts_engine: Any = None
         self._audio_initialized = False
+        self._sync_job_ids: set[str] | None = None
         self._fallback_directory = tempfile.TemporaryDirectory(
             prefix="study-planner-alarm-"
         )
@@ -76,10 +82,8 @@ class VoiceNotifier:
         scheduler = self.scheduler
         if scheduler is None or not scheduler.running:
             return False
+        self._sync_job_ids = set()
         try:
-            for job in scheduler.get_jobs():
-                if job.id.startswith(JOB_PREFIX):
-                    scheduler.remove_job(job.id)
             now = datetime.now(self.timezone)
             settings = database.get_settings()
             for snoozed in database.get_snoozed_alarms():
@@ -87,7 +91,7 @@ class VoiceNotifier:
                 resume_at = self._local_datetime(str(snoozed["resume_at"]))
                 if resume_at <= now:
                     resume_at = now + timedelta(seconds=1)
-                scheduler.add_job(
+                self._add_job(
                     self._fire_alert,
                     "date",
                     run_date=resume_at,
@@ -137,20 +141,36 @@ class VoiceNotifier:
 
             for item in database.get_schedules():
                 start = self._local_datetime(str(item["start_time"]))
+                task_id = item.get("task_id")
+                is_fixed_class = bool(item.get("class_is_fixed"))
+                if (
+                    task_id is not None
+                    and not is_fixed_class
+                    and str(item.get("task_status") or "").casefold()
+                    in {"pending", "in progress"}
+                ):
+                    end = self._local_datetime(str(item["end_time"]))
+                    if end > now:
+                        self._add_job(
+                            self._fire_task_checkin,
+                            "date",
+                            run_date=end,
+                            args=[int(item["id"]), int(task_id)],
+                            id=f"{CHECKIN_JOB_PREFIX}schedule:{item['id']}",
+                            replace_existing=True,
+                            misfire_grace_time=None,
+                        )
+
                 if start <= now:
                     continue
-                task_id = item.get("task_id")
-                task = database.get_task(int(task_id)) if task_id is not None else None
                 category = str(
-                    (task or {}).get("category")
-                    or item.get("category")
+                    item.get("category")
                     or ("Class" if item.get("class_id") is not None else "Study")
                 )
                 event = self._build_event(
                     event_key=f"schedule:{item['id']}",
                     title=str(
-                        (task or {}).get("title")
-                        or item.get("title")
+                        item.get("title")
                         or item.get("class_course")
                         or "Scheduled block"
                     ),
@@ -204,10 +224,34 @@ class VoiceNotifier:
                             detail=str(task.get("course") or ""),
                         )
                         self._schedule_event(evening_event, timedelta(0), now)
+            for job in scheduler.get_jobs():
+                if (
+                    job.id.startswith((JOB_PREFIX, CHECKIN_JOB_PREFIX))
+                    and job.id not in self._sync_job_ids
+                ):
+                    scheduler.remove_job(job.id)
             return True
         except Exception:
             LOGGER.exception("Could not reload planner reminder jobs.")
             return False
+        finally:
+            self._sync_job_ids = None
+
+    def _fire_task_checkin(self, schedule_id: int, task_id: int) -> None:
+        schedule = database.get_schedule(schedule_id)
+        if (
+            schedule is None
+            or int(schedule.get("task_id") or 0) != task_id
+            or schedule.get("class_is_fixed")
+            or str(schedule.get("task_status") or "").casefold()
+            not in {"pending", "in progress"}
+        ):
+            return
+        end_time = self._local_datetime(str(schedule["end_time"]))
+        if end_time > datetime.now(self.timezone):
+            return
+        if self.on_checkin is not None:
+            self.on_checkin(schedule_id, task_id)
 
     def check_reminders(self) -> None:
         """Compatibility entry point for older callers; rebuild jobs from SQLite."""
@@ -234,7 +278,7 @@ class VoiceNotifier:
                 active,
             )
             if self.scheduler is not None and self.scheduler.running:
-                self.scheduler.add_job(
+                self._add_job(
                     self._fire_alert,
                     "date",
                     run_date=resume_at,
@@ -397,7 +441,7 @@ class VoiceNotifier:
                 trigger = start
         if self.scheduler is None or not self.scheduler.running:
             return trigger
-        self.scheduler.add_job(
+        self._add_job(
             self._fire_alert,
             "date",
             run_date=trigger,
@@ -407,6 +451,25 @@ class VoiceNotifier:
             misfire_grace_time=None,
         )
         return trigger
+
+    def _add_job(self, *args: Any, **kwargs: Any) -> Any:
+        if self.scheduler is None:
+            raise RuntimeError("The reminder scheduler is not running.")
+        job_id = str(kwargs["id"])
+        existing = self.scheduler.get_job(job_id)
+        if (
+            existing is not None
+            and existing.func == args[0]
+            and existing.args == tuple(kwargs.get("args", ()))
+            and existing.next_run_time == kwargs.get("run_date")
+        ):
+            if self._sync_job_ids is not None:
+                self._sync_job_ids.add(job_id)
+            return existing
+        job = self.scheduler.add_job(*args, **kwargs)
+        if self._sync_job_ids is not None:
+            self._sync_job_ids.add(job_id)
+        return job
 
     def _is_active(self, event: dict[str, Any]) -> bool:
         with self._lock:
@@ -540,7 +603,7 @@ class VoiceNotifier:
 
     @staticmethod
     def _display_time(value: str) -> str:
-        return datetime.fromisoformat(value).strftime("%I:%M %p").lstrip("0")
+        return format_time_12h(value, pad_hour=False)
 
     def _send_notification(self, title: str, message: str) -> None:
         try:
@@ -649,6 +712,12 @@ class VoiceNotifier:
         with self._lock:
             self._tts_engine = engine
         try:
+            if not select_female_pyttsx3_voice(engine):
+                LOGGER.warning(
+                    "No recognized female offline speech voice is installed; "
+                    "skipping alarm speech."
+                )
+                return
             if not stop_event.is_set():
                 engine.say(message)
                 engine.runAndWait()

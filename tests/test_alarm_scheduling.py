@@ -3,10 +3,11 @@ import tempfile
 import unittest
 from datetime import datetime, time, timedelta
 from pathlib import Path
+from unittest.mock import Mock, patch
 from zoneinfo import ZoneInfo
 
 import database
-from scheduler_voice import VoiceNotifier
+from scheduler_voice import CHECKIN_JOB_PREFIX, VoiceNotifier
 
 
 class AlarmSchedulingTests(unittest.TestCase):
@@ -95,6 +96,38 @@ class AlarmSchedulingTests(unittest.TestCase):
                 )
             )
         )
+
+    def test_reload_jobs_keeps_unchanged_jobs_without_removing_them(self) -> None:
+        self._add_future_class(days_ahead=1, hour=15)
+        self.notifier.start()
+        before = {
+            job.id: job.next_run_time
+            for job in self.notifier.scheduler.get_jobs()
+            if job.id.startswith("planner-alarm:")
+        }
+
+        with (
+            patch.object(
+                self.notifier.scheduler,
+                "remove_job",
+                wraps=self.notifier.scheduler.remove_job,
+            ) as remove_job,
+            patch.object(
+                self.notifier.scheduler,
+                "add_job",
+                wraps=self.notifier.scheduler.add_job,
+            ) as add_job,
+        ):
+            self.assertTrue(self.notifier.reload_jobs())
+
+        remove_job.assert_not_called()
+        add_job.assert_not_called()
+        after = {
+            job.id: job.next_run_time
+            for job in self.notifier.scheduler.get_jobs()
+            if job.id.startswith("planner-alarm:")
+        }
+        self.assertEqual(after, before)
 
     def test_recurring_class_schedules_its_next_weekly_occurrence(self) -> None:
         target_day = datetime.now(ZoneInfo("Asia/Dhaka")).date() + timedelta(days=1)
@@ -200,6 +233,122 @@ class AlarmSchedulingTests(unittest.TestCase):
             job.next_run_time,
             due - timedelta(days=1, hours=2, minutes=15),
         )
+
+    def test_pending_task_gets_end_time_checkin_job(self) -> None:
+        now = datetime.now(ZoneInfo("Asia/Dhaka"))
+        start = (now + timedelta(minutes=20)).replace(second=0, microsecond=0)
+        end = start + timedelta(minutes=30)
+        task_id, schedule_id = database.create_task_with_schedule(
+            "End check-in task",
+            start.isoformat(),
+            end.isoformat(),
+            "Study",
+        )
+
+        self.notifier.start()
+
+        job = self.notifier.scheduler.get_job(
+            f"{CHECKIN_JOB_PREFIX}schedule:{schedule_id}"
+        )
+        self.assertIsNotNone(job)
+        self.assertEqual(job.args, (schedule_id, task_id))
+        self.assertEqual(job.next_run_time, end)
+
+    def test_fixed_class_schedule_does_not_get_end_time_checkin(self) -> None:
+        fixed_class = next(
+            item
+            for item in database.get_weekly_classes()
+            if item.get("is_fixed_class")
+        )
+        today = datetime.now(ZoneInfo("Asia/Dhaka")).date()
+        days_ahead = (int(fixed_class["weekday"]) - today.weekday()) % 7 or 7
+        event_day = today + timedelta(days=days_ahead)
+        start = datetime.combine(
+            event_day,
+            datetime.strptime(fixed_class["start_time"], "%H:%M").time(),
+            tzinfo=ZoneInfo("Asia/Dhaka"),
+        )
+        end = datetime.combine(
+            event_day,
+            datetime.strptime(fixed_class["end_time"], "%H:%M").time(),
+            tzinfo=ZoneInfo("Asia/Dhaka"),
+        )
+        task_id = database.create_task("Fixed linked task", None, category="Study")
+        database.replace_schedule(
+            [
+                {
+                    "task_id": task_id,
+                    "class_id": int(fixed_class["id"]),
+                    "event_type": "class",
+                    "start_time": start.isoformat(),
+                    "end_time": end.isoformat(),
+                }
+            ]
+        )
+        schedule_id = int(database.get_schedules()[0]["id"])
+
+        self.notifier.start()
+
+        self.assertIsNone(
+            self.notifier.scheduler.get_job(
+                f"{CHECKIN_JOB_PREFIX}schedule:{schedule_id}"
+            )
+        )
+
+    def test_checkin_callback_revalidates_task_completion(self) -> None:
+        now = datetime.now(ZoneInfo("Asia/Dhaka"))
+        end = (now - timedelta(minutes=5)).replace(second=0, microsecond=0)
+        start = end - timedelta(minutes=30)
+        task_id, schedule_id = database.create_task_with_schedule(
+            "Revalidated check-in",
+            start.isoformat(),
+            end.isoformat(),
+            "Study",
+        )
+        callback = Mock()
+        self.notifier.on_checkin = callback
+
+        self.notifier._fire_task_checkin(schedule_id, task_id)
+        database.set_task_status(task_id, "Done")
+        self.notifier._fire_task_checkin(schedule_id, task_id)
+
+        callback.assert_called_once_with(schedule_id, task_id)
+
+    def test_task_extension_moves_around_fixed_classes(self) -> None:
+        fixed_class = next(
+            item
+            for item in database.get_weekly_classes()
+            if item.get("is_fixed_class")
+        )
+        today = datetime.now(ZoneInfo("Asia/Dhaka")).date()
+        days_ahead = (int(fixed_class["weekday"]) - today.weekday()) % 7
+        event_day = today + timedelta(days=days_ahead)
+        fixed_start = datetime.strptime(fixed_class["start_time"], "%H:%M")
+        task_start = datetime.combine(event_day, fixed_start.time()) - timedelta(
+            minutes=20
+        )
+        task_end = task_start + timedelta(minutes=10)
+        _task_id, schedule_id = database.create_task_with_schedule(
+            "Task before fixed class",
+            task_start.isoformat(),
+            task_end.isoformat(),
+            "Study",
+        )
+
+        new_start_text, new_end_text = database.extend_task_schedule(
+            schedule_id,
+            30,
+        )
+
+        new_start = datetime.fromisoformat(new_start_text)
+        new_end = datetime.fromisoformat(new_end_text)
+        self.assertEqual(new_end - new_start, timedelta(minutes=40))
+        for block in database.get_class_blocks(new_start.date()):
+            if not block["is_fixed_class"]:
+                continue
+            block_start = datetime.fromisoformat(block["start_time"])
+            block_end = datetime.fromisoformat(block["end_time"])
+            self.assertFalse(new_start < block_end and new_end > block_start)
 
     def test_snoozed_alarm_is_restored_from_sqlite(self) -> None:
         start = datetime.now(ZoneInfo("Asia/Dhaka")) + timedelta(minutes=30)

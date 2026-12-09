@@ -27,19 +27,13 @@ class AshAssistantTests(unittest.TestCase):
     def test_voice_enabled_defaults_on_and_persists_after_database_init(self) -> None:
         self.assertEqual(database.get_settings()["ash_voice_enabled"], "1")
         self.assertEqual(
-            database.get_settings()["ai_provider"],
-            ash_assistant.AI_PROVIDER_OPENROUTER,
-        )
-        self.assertEqual(
-            database.get_settings()["openrouter_model"], "openrouter/free"
+            database.get_settings()["gemini_model"],
+            ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL,
         )
         self.assertEqual(
             database.get_settings()["ash_direct_conversation_enabled"], "0"
         )
-        self.assertEqual(
-            database.get_settings()["openrouter_base_url"],
-            "https://openrouter.ai/api/v1",
-        )
+        self.assertEqual(database.get_settings()["mic_sensitivity"], "1.0")
         self.assertEqual(
             database.get_settings()["assistant_voice"],
             ash_assistant.VOICE_TANISHAA,
@@ -53,6 +47,7 @@ class AshAssistantTests(unittest.TestCase):
             {
                 "ash_voice_enabled": 0,
                 "ash_direct_conversation_enabled": 1,
+                "gemini_model": "gemini-3.8-flash",
             }
         )
         database.initialize_database()
@@ -61,6 +56,46 @@ class AshAssistantTests(unittest.TestCase):
         self.assertEqual(
             database.get_settings()["ash_direct_conversation_enabled"], "1"
         )
+        self.assertEqual(
+            database.get_settings()["gemini_model"],
+            "gemini-3.5-flash-lite",
+        )
+
+    def test_gemini_key_uses_trimmed_sqlite_value_when_keyring_is_stale(self) -> None:
+        ash_assistant.save_gemini_api_key("  fresh-key  ")
+
+        with patch(
+            "ash_assistant._keyring_module"
+        ) as keyring_module:
+            keyring_module.return_value.get_password.return_value = "stale-key"
+            self.assertEqual(ash_assistant.get_gemini_api_key(), "fresh-key")
+
+        self.assertEqual(database.get_settings()["gemini_api_key"], "fresh-key")
+
+    def test_gemini_key_save_falls_back_to_sqlite_when_keyring_fails(self) -> None:
+        with patch(
+            "ash_assistant._keyring_module",
+            side_effect=RuntimeError("credential manager unavailable"),
+        ):
+            ash_assistant.save_gemini_api_key("  sqlite-key  ")
+
+        self.assertEqual(ash_assistant.get_gemini_api_key(), "sqlite-key")
+
+    def test_database_migration_removes_obsolete_provider_settings(self) -> None:
+        database.set_settings(
+            {
+                "ai_provider": "legacy",
+                "openrouter_base_url": "https://legacy.invalid",
+                "openrouter_model": "legacy-model",
+            }
+        )
+
+        database.initialize_database()
+
+        settings = database.get_settings()
+        self.assertNotIn("ai_provider", settings)
+        self.assertNotIn("openrouter_base_url", settings)
+        self.assertNotIn("openrouter_model", settings)
 
     def test_schedule_context_includes_full_week_tasks_and_recent_notes(self) -> None:
         today = date(2026, 11, 29)
@@ -278,6 +313,103 @@ class AshAssistantTests(unittest.TestCase):
         )
         self.assertIsNone(ash_assistant.extract_target_date("How are you?", now))
 
+    def test_checkin_reply_and_duration_parsers_cover_bangla_and_english(self) -> None:
+        self.assertIs(ash_assistant.classify_task_completion("হ্যাঁ, হয়ে গেছে"), True)
+        self.assertIs(ash_assistant.classify_task_completion("না, শেষ হয়নি"), False)
+        self.assertIs(ash_assistant.classify_task_completion("not done yet"), False)
+        self.assertIsNone(ash_assistant.classify_task_completion("maybe later"))
+        self.assertEqual(
+            ash_assistant.parse_duration_minutes("আরও ৩০ মিনিট লাগবে"),
+            30,
+        )
+        self.assertEqual(ash_assistant.parse_duration_minutes("১ ঘণ্টা"), 60)
+        self.assertEqual(ash_assistant.parse_duration_minutes("half an hour"), 30)
+        self.assertEqual(ash_assistant.parse_duration_minutes("20 minutes"), 20)
+        self.assertIsNone(ash_assistant.parse_duration_minutes("আরও একটু সময়"))
+
+    def test_voice_intent_classification_sends_current_schedule_inventory(self) -> None:
+        now = datetime(2026, 12, 2, 9, 0, tzinfo=ZoneInfo("Asia/Dhaka"))
+        database.create_task("Exam revision", None, category="Study")
+        database.add_weekly_class(
+            "Thursday class",
+            "Teacher",
+            "",
+            3,
+            "10:00",
+            "11:00",
+            recurrence="Every Week",
+            weekdays=[3],
+        )
+        with patch(
+            "ash_assistant.ask_gemini",
+            return_value=(
+                '{"action":"ADD_SCHEDULE","title":"Project meeting",'
+                '"category":"Project","date":"2026-12-03",'
+                '"start_time":"17:00","end_time":"18:00","priority":"High"}'
+            ),
+        ) as ask:
+            result = ash_assistant.classify_voice_command(
+                "আগামীকাল বিকেল ৫টায় প্রজেক্ট মিটিং যোগ করো",
+                "test-key",
+                ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL,
+                now=now,
+            )
+
+        self.assertEqual(result["action"], "ADD_SCHEDULE")
+        self.assertTrue(ask.call_args.kwargs["structured_output"])
+        self.assertIn("Asia/Dhaka", ask.call_args.kwargs["context"])
+        self.assertIn("Exam revision", ask.call_args.kwargs["context"])
+        self.assertIn("Thursday class", ask.call_args.kwargs["context"])
+
+    def test_completion_phrase_matches_bangla_title_and_spoken_time_without_gemini(
+        self,
+    ) -> None:
+        target_day = date(2026, 12, 9)
+        timezone = ZoneInfo("Asia/Dhaka")
+        task_id, _ = database.create_task_with_schedule(
+            "Math Practice",
+            datetime.combine(target_day, time(17, 40), tzinfo=timezone).isoformat(),
+            datetime.combine(target_day, time(18, 0), tzinfo=timezone).isoformat(),
+            "Study",
+        )
+        utterance = (
+            "স্যার আজকে 5:40 মিনিট থেকে 6:00 টা পর্যন্ত "
+            "যে ম্যাথ প্রাকটিস টা ছিল সেটা কমপ্লিট হয়েছে"
+        )
+        with patch("ash_assistant.ask_gemini") as ask:
+            result = ash_assistant.classify_voice_command(
+                utterance,
+                "",
+                ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL,
+                now=datetime(2026, 12, 9, 18, 1, tzinfo=timezone),
+            )
+
+        self.assertEqual(result["action"], "MARK_COMPLETE")
+        self.assertEqual(result["task_id"], task_id)
+        self.assertEqual(result["display_title"], "ম্যাথ প্র্যাকটিস")
+        self.assertEqual(result["target_date"], target_day.isoformat())
+        self.assertFalse(ask.called)
+        self.assertTrue(ash_assistant.is_voice_mutation_request(utterance))
+        self.assertEqual(
+            ash_assistant._spoken_clock_times(
+                "বিকেল 5:40 থেকে সন্ধ্যা 6:00"
+            ),
+            [(5, 40, "PM"), (6, 0, "PM")],
+        )
+
+    def test_voice_mutation_detection_does_not_treat_schedule_questions_as_commands(
+        self,
+    ) -> None:
+        self.assertTrue(
+            ash_assistant.is_voice_mutation_request("add a study block tomorrow")
+        )
+        self.assertTrue(
+            ash_assistant.is_voice_mutation_request("কাল project meeting cancel করো")
+        )
+        self.assertFalse(
+            ash_assistant.is_voice_mutation_request("What is tomorrow's schedule?")
+        )
+
     def test_target_date_context_lists_only_that_dates_records_first(self) -> None:
         target_day = date(2026, 12, 3)
         class_event = {
@@ -339,13 +471,9 @@ class AshAssistantTests(unittest.TestCase):
         self.assertNotIn("Wednesday", target_context)
         self.assertIn("Weekly routine (Saturday through Friday)", context)
 
-    @patch(
-        "ash_assistant.get_live_openrouter_free_models",
-        return_value=["google/gemma-3-4b-it:free"],
-    )
     @patch("ash_assistant.requests.post")
-    def test_openrouter_prompt_puts_requested_date_and_exact_records_first(
-        self, post: Mock, _live_models: Mock
+    def test_gemini_prompt_puts_requested_date_and_exact_records_first(
+        self, post: Mock
     ) -> None:
         target_day = date(2026, 12, 3)
         class_event = {
@@ -361,9 +489,9 @@ class AshAssistantTests(unittest.TestCase):
             "is_fixed_class": True,
         }
         response = Mock(status_code=200)
-        response.json.return_value = {
-            "choices": [{"message": {"content": "বৃহস্পতিবারের ক্লাস আছে।"}}]
-        }
+        response.json.return_value = {"candidates": [{"content": {"parts": [
+            {"text": "বৃহস্পতিবারের ক্লাস আছে।"}
+        ]}}]}
         post.return_value = response
 
         with (
@@ -375,15 +503,14 @@ class AshAssistantTests(unittest.TestCase):
             patch("ash_assistant.database.get_schedules", return_value=[]),
             patch("ash_assistant.database.get_tasks", return_value=[]),
         ):
-            ash_assistant.ask_openrouter(
+            ash_assistant.ask_gemini(
                 "৩ তারিখে আমার ক্লাস কী?",
                 "test-key",
-                "https://openrouter.ai",
-                "openrouter/free",
+                ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL,
                 now=datetime(2026, 12, 2, 9, 0, tzinfo=ZoneInfo("Asia/Dhaka")),
             )
 
-        system_prompt = post.call_args.kwargs["json"]["messages"][0]["content"]
+        system_prompt = post.call_args.kwargs["json"]["systemInstruction"]["parts"][0]["text"]
         self.assertTrue(
             system_prompt.startswith(
                 "REQUESTED TARGET DATE: Thursday, December 3, 2026"
@@ -495,6 +622,41 @@ class AshAssistantTests(unittest.TestCase):
             ["bn-BD"],
         )
 
+    def test_audio_shorter_than_minimum_is_discarded_before_stt(self) -> None:
+        audio = SimpleNamespace(
+            frame_data=b"\0" * 12800,
+            sample_rate=16000,
+            sample_width=2,
+        )
+        recognizer = Mock()
+
+        with (
+            patch("ash_assistant._get_groq_stt_key_for_fallback", return_value=""),
+            patch("ash_assistant.requests.post") as post,
+        ):
+            transcript = ash_assistant._recognize(audio, recognizer)
+
+        self.assertEqual(transcript, "")
+        recognizer.recognize_google.assert_not_called()
+        recognizer.recognize_sphinx.assert_not_called()
+        post.assert_not_called()
+
+    def test_foreign_script_and_known_noise_transcripts_are_rejected(self) -> None:
+        recognizer = Mock()
+        recognizer.recognize_google.return_value = "Дякуємо за перегляд!"
+        recognizer.recognize_sphinx.return_value = "Thank you for watching"
+
+        with patch("ash_assistant._get_groq_stt_key_for_fallback", return_value=""):
+            transcript = ash_assistant._recognize(
+                object(), recognizer, groq_api_key=""
+            )
+
+        self.assertEqual(transcript, "")
+        self.assertFalse(ash_assistant._is_valid_stt_transcript("Дякуємо"))
+        self.assertFalse(
+            ash_assistant._is_valid_stt_transcript("Thank you for watching")
+        )
+
     def test_follow_up_uses_single_bangla_google_request(self) -> None:
         recognizer = Mock()
         recognizer.recognize_google.return_value = "আজকের schedule বলো"
@@ -542,7 +704,16 @@ class AshAssistantTests(unittest.TestCase):
         self.assertEqual(
             post.call_args.kwargs["headers"]["Authorization"], "Bearer gsk-test"
         )
-        self.assertEqual(post.call_args.kwargs["data"], {"model": "whisper-large-v3"})
+        self.assertEqual(
+            post.call_args.kwargs["data"],
+            {
+                "model": "whisper-large-v3-turbo",
+                "language": "bn",
+                "prompt": (
+                    "Hey Ash, schedule, class, assignment, আজকের শিডিউল, রুটিন"
+                ),
+            },
+        )
 
     def test_offline_pocketsphinx_is_used_after_google_request_errors(self) -> None:
         recognizer = Mock()
@@ -625,54 +796,19 @@ class AshAssistantTests(unittest.TestCase):
 
         heard.assert_not_called()
 
-    def test_api_base_url_normalizes_root_and_does_not_duplicate_path(self) -> None:
-        self.assertEqual(
-            ash_assistant.normalize_api_base_url("https://openrouter.ai"),
-            "https://openrouter.ai/api/v1",
-        )
-        self.assertEqual(
-            ash_assistant.normalize_api_base_url(
-                "https://openrouter.ai/api/v1/"
-            ),
-            "https://openrouter.ai/api/v1",
-        )
-        self.assertEqual(
-            ash_assistant.normalize_api_base_url(
-                "https://openrouter.aiapi/v1"
-            ),
-            "https://openrouter.ai/api/v1",
-        )
-        self.assertEqual(
-            ash_assistant._chat_completions_url(
-                "https://openrouter.aiapi/v1"
-            ),
-            "https://openrouter.ai/api/v1/chat/completions",
-        )
-        self.assertEqual(
-            ash_assistant.normalize_api_base_url("https://googleapis.com"),
-            ash_assistant.GOOGLE_GEMINI_BASE_URL,
-        )
+    def test_gemini_endpoint_uses_fixed_google_api_origin(self) -> None:
         self.assertEqual(
             ash_assistant.google_gemini_generate_content_url(
-                "https://googleapis.com",
-                "models/gemini-2.5-flash",
+                "models/gemini-3.8-flash"
             ),
-            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
-        )
-        self.assertEqual(
-            ash_assistant.normalize_api_base_url(
-                "https://generativelanguage.googleapis.com"
-            ),
-            ash_assistant.GOOGLE_GEMINI_BASE_URL,
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
         )
 
-    @patch("ash_assistant.get_openrouter_model_chain")
+    @patch("ash_assistant.get_google_gemini_model_chain")
     @patch("ash_assistant.requests.post")
-    def test_google_gemini_uses_native_endpoint_and_fallback_models(
-        self, post: Mock, openrouter_chain: Mock
+    def test_google_gemini_uses_native_endpoint_and_key_header(
+        self, post: Mock, model_chain: Mock
     ) -> None:
-        missing_flash = Mock(status_code=404, reason="Not Found")
-        missing_lite = Mock(status_code=404, reason="Not Found")
         successful = Mock(status_code=200)
         successful.json.return_value = {
             "candidates": [
@@ -683,39 +819,31 @@ class AshAssistantTests(unittest.TestCase):
                 }
             ]
         }
-        post.side_effect = [missing_flash, missing_lite, successful]
+        post.return_value = successful
+        model_chain.return_value = [ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL]
 
-        answer = ash_assistant.ask_openrouter(
+        answer = ash_assistant.ask_gemini(
             "What classes do I have?",
             "gemini-key",
-            "https://googleapis.com",
             ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL,
             context="Test schedule",
         )
 
         self.assertEqual(answer, "Your next class is tomorrow.")
-        self.assertEqual(post.call_count, 3)
-        self.assertEqual(
-            [
-                call.args[0].rsplit("/models/", 1)[1].split(":generateContent")[0]
-                for call in post.call_args_list
-            ],
-            [
-                "gemini-3.8-flash",
-                "gemini-3.5-flash-lite",
-                "gemini-3.6-flash",
-            ],
-        )
+        self.assertEqual(post.call_count, 1)
         self.assertEqual(
             post.call_args.args[0],
-            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent",
+            ash_assistant.google_gemini_generate_content_url(
+                ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL
+            ),
         )
+        self.assertEqual(post.call_args.kwargs["params"], {"key": "gemini-key"})
         headers = post.call_args.kwargs["headers"]
         self.assertEqual(headers["x-goog-api-key"], "gemini-key")
         self.assertEqual(headers["Content-Type"], "application/json")
         self.assertNotIn("HTTP-Referer", headers)
         self.assertNotIn("X-Title", headers)
-        first_payload = post.call_args_list[0].kwargs["json"]
+        first_payload = post.call_args.kwargs["json"]
         self.assertIn(
             "Test schedule",
             first_payload["systemInstruction"]["parts"][0]["text"],
@@ -726,281 +854,246 @@ class AshAssistantTests(unittest.TestCase):
         )
         self.assertEqual(
             first_payload["generationConfig"],
-            {"temperature": 0.6, "maxOutputTokens": 700},
+            {
+                "temperature": 0.6,
+                "maxOutputTokens": 700,
+                "thinkingConfig": {"thinkingBudget": 0},
+            },
         )
         self.assertEqual(
             post.call_args.kwargs["timeout"],
-            (4, 10),
+            (6, 25),
         )
-        openrouter_chain.assert_not_called()
+        model_chain.assert_called_once_with(ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL)
 
-    @patch("ash_assistant.requests.get")
     @patch("ash_assistant.requests.post")
-    def test_google_gemini_discovers_models_after_all_known_models_404(
-        self, post: Mock, get: Mock
+    def test_test_api_key_reports_connection_and_sends_key_in_header_and_query(
+        self, post: Mock
     ) -> None:
-        missing_models = [Mock(status_code=404, reason="Not Found") for _ in range(4)]
-        discovered_response = Mock(status_code=200)
-        discovered_response.json.return_value = {
-            "candidates": [
-                {
-                    "content": {
-                        "parts": [{"text": "A live model replied."}]
-                    }
-                }
-            ]
-        }
-        post.side_effect = [*missing_models, discovered_response]
-        model_list = Mock(status_code=200)
-        model_list.json.return_value = {
-            "models": [
-                {
-                    "name": "models/gemini-3.7-flash",
-                    "supportedGenerationMethods": ["generateContent"],
-                },
-                {
-                    "name": "models/gemini-3.7-flash-preview-tts",
-                    "supportedGenerationMethods": ["generateContent"],
-                },
-                {
-                    "name": "models/gemma-3-4b-it",
-                    "supportedGenerationMethods": ["generateContent"],
-                },
-                {
-                    "name": "models/gemini-embedding",
-                    "supportedGenerationMethods": ["embedContent"],
-                },
-            ]
-        }
-        get.return_value = model_list
+        post.return_value = Mock(status_code=200)
 
-        answer = ash_assistant.ask_openrouter(
-            "What classes do I have?",
-            "gemini-key",
-            "https://googleapis.com",
-            ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL,
-            context="Test schedule",
+        connected, detail = ash_assistant.test_google_gemini_api_key(
+            "  api-key  ", "gemini-3.5-flash-lite"
         )
 
-        self.assertEqual(answer, "A live model replied.")
-        get.assert_called_once_with(
-            "https://generativelanguage.googleapis.com/v1beta/models",
-            headers={"x-goog-api-key": "gemini-key"},
-            timeout=(3, 6),
-        )
-        self.assertTrue(
-            post.call_args.args[0].endswith(
-                "/models/gemini-3.7-flash:generateContent"
-            )
-        )
-
-    @patch("ash_assistant.requests.get")
-    def test_live_google_models_only_include_supported_text_flash_models(
-        self, get: Mock
-    ) -> None:
-        response = Mock(status_code=200)
-        response.json.return_value = {
-            "models": [
-                {
-                    "name": "models/gemini-2.5-flash",
-                    "supportedGenerationMethods": ["generateContent"],
-                },
-                {
-                    "name": "models/gemini-3.6-flash",
-                    "supportedGenerationMethods": ["generateContent"],
-                },
-                {
-                    "name": "models/gemini-3.8-flash-preview-tts",
-                    "supportedGenerationMethods": ["generateContent"],
-                },
-                {
-                    "name": "models/gemini-3.8-flash-image",
-                    "supportedGenerationMethods": ["generateContent"],
-                },
-                {
-                    "name": "models/gemma-3-4b-it",
-                    "supportedGenerationMethods": ["generateContent"],
-                },
-                {
-                    "name": "models/gemini-3.8-embedding",
-                    "supportedGenerationMethods": ["generateContent"],
-                },
-                {
-                    "name": "models/gemini-3.8-flash-aqa",
-                    "supportedGenerationMethods": ["generateContent"],
-                },
-                {
-                    "name": "models/gemini-3.8-flash-imagen",
-                    "supportedGenerationMethods": ["generateContent"],
-                },
-                {
-                    "name": "models/gemini-3.8-flash-veo",
-                    "supportedGenerationMethods": ["generateContent"],
-                },
-                {
-                    "name": "models/gemini-3.8-flash-audio",
-                    "supportedGenerationMethods": ["generateContent"],
-                },
-                {
-                    "name": "models/gemini-3.8-flash-robotics",
-                    "supportedGenerationMethods": ["generateContent"],
-                },
-            ]
-        }
-        get.return_value = response
-
-        models = ash_assistant.get_live_google_gemini_models(
-            "unique-gemini-filter-test-key"
-        )
-
+        self.assertTrue(connected)
+        self.assertEqual(detail, "✓ Connected to gemini-3.5-flash-lite")
+        self.assertEqual(post.call_args.kwargs["params"], {"key": "api-key"})
         self.assertEqual(
-            models,
-            [
-                "gemini-3.6-flash",
-                "gemini-2.5-flash",
-            ],
+            post.call_args.kwargs["headers"]["x-goog-api-key"], "api-key"
+        )
+        self.assertEqual(
+            post.call_args.kwargs["json"]["contents"][0]["parts"][0]["text"],
+            "Hi",
         )
 
     @patch("ash_assistant.requests.post")
-    def test_google_gemini_rate_limit_stops_retries_for_local_fallback(
+    def test_test_api_key_reports_google_error_code_and_reason(
+        self, post: Mock
+    ) -> None:
+        response = Mock(status_code=400, reason="Bad Request")
+        response.json.return_value = {
+            "error": {
+                "code": 400,
+                "message": "API key not valid. Please pass a valid API key.",
+                "status": "INVALID_ARGUMENT",
+            }
+        }
+        post.return_value = response
+
+        connected, detail = ash_assistant.test_google_gemini_api_key(
+            "invalid-key", "gemini-3.5-flash-lite"
+        )
+
+        self.assertFalse(connected)
+        self.assertIn("HTTP 400 API_KEY_INVALID", detail)
+        self.assertIn("API key not valid", detail)
+
+    @patch("ash_assistant.requests.post")
+    def test_google_gemini_rate_limit_uses_local_fallback_without_groq_key(
         self, post: Mock
     ) -> None:
         rate_limited = Mock(status_code=429, reason="Too Many Requests")
         rate_limited.text = '{"error":"rate limit"}'
         post.return_value = rate_limited
 
-        with self.assertRaises(ash_assistant.OpenRouterUnavailableError):
-            ash_assistant.ask_openrouter(
+        with (
+            patch("ash_assistant.get_groq_stt_key", return_value=""),
+            patch(
+                "ash_assistant.build_local_schedule_response",
+                return_value="আজকের স্থানীয় সময়সূচি।",
+            ) as local_response,
+        ):
+            diagnostics: list[str] = []
+            answer = ash_assistant.ask_gemini(
                 "What classes do I have today?",
                 "gemini-key",
-                "https://googleapis.com",
                 ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL,
                 context="Test schedule",
+                on_gemini_error=diagnostics.append,
             )
 
         post.assert_called_once()
+        local_response.assert_called_once()
+        self.assertEqual(answer, "আজকের স্থানীয় সময়সূচি।")
+        self.assertIn("HTTP 429 QUOTA_EXCEEDED", diagnostics[0])
 
     @patch("ash_assistant.requests.post")
-    def test_google_gemini_busy_schedule_uses_local_fallback_without_retries(
+    def test_google_gemini_network_error_uses_groq_chat_backup(
         self, post: Mock
     ) -> None:
-        busy_response = Mock(status_code=503, reason="Service Unavailable")
-        busy_response.text = '{"error":{"status":"UNAVAILABLE"}}'
-        post.return_value = busy_response
-
-        with self.assertRaises(ash_assistant.OpenRouterUnavailableError):
-            ash_assistant.ask_openrouter(
+        groq_response = Mock(status_code=200)
+        groq_response.json.return_value = {
+            "choices": [{"message": {"content": "Backup answer"}}]
+        }
+        post.side_effect = [
+            ash_assistant.requests.ReadTimeout("Gemini read timed out"),
+            groq_response,
+        ]
+        with patch("ash_assistant.get_groq_stt_key", return_value="gsk-test"):
+            answer = ash_assistant.ask_gemini(
                 "রুটিন সম্পর্কে বলো",
                 "gemini-key",
-                "https://googleapis.com",
                 ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL,
                 context="Test schedule",
             )
 
-        post.assert_called_once()
+        self.assertEqual(answer, "Backup answer")
+        self.assertEqual(post.call_count, 2)
+        self.assertEqual(
+            post.call_args_list[0].kwargs["timeout"],
+            (6, 25),
+        )
+        self.assertEqual(
+            post.call_args_list[1].args[0],
+            ash_assistant.GROQ_CHAT_COMPLETIONS_URL,
+        )
+        self.assertEqual(post.call_args_list[1].kwargs["timeout"], (5, 15))
+        self.assertEqual(
+            post.call_args_list[1].kwargs["json"]["model"],
+            "llama-3.3-70b-versatile",
+        )
+        self.assertEqual(
+            post.call_args_list[1].kwargs["headers"]["Authorization"],
+            "Bearer gsk-test",
+        )
 
-    @patch(
-        "ash_assistant.get_live_google_gemini_models",
-        return_value=[
-            "gemini-3.7-flash",
-            "gemini-3.6-flash-experimental",
-            "gemini-3.5-flash-test",
-            "gemini-3.1-flash-preview",
-        ],
-    )
     @patch("ash_assistant.requests.post")
-    def test_google_gemini_limits_discovered_fallback_attempts(
-        self, post: Mock, _live_models: Mock
+    def test_groq_network_error_falls_back_to_local_schedule_response(
+        self, post: Mock
     ) -> None:
         post.side_effect = [
-            Mock(status_code=404, reason="Not Found") for _ in range(7)
+            ash_assistant.requests.ReadTimeout("Gemini read timed out"),
+            ash_assistant.requests.ConnectionError("Groq is unreachable"),
         ]
-
-        with self.assertRaises(ash_assistant.OpenRouterUnavailableError):
-            ash_assistant.ask_openrouter(
-                "What classes do I have?",
+        with (
+            patch("ash_assistant.get_groq_stt_key", return_value="gsk-test"),
+            patch(
+                "ash_assistant.build_local_schedule_response",
+                return_value="তোমার আজকের সময়সূচি এখানে আছে।",
+            ) as local_response,
+        ):
+            answer = ash_assistant.ask_gemini(
+                "আজকের রুটিন বলো",
                 "gemini-key",
-                "https://googleapis.com",
                 ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL,
-                context="Test schedule",
             )
 
-        self.assertEqual(post.call_count, 7)
+        self.assertEqual(answer, "তোমার আজকের সময়সূচি এখানে আছে।")
+        self.assertEqual(post.call_count, 2)
+        local_response.assert_called_once()
 
-    @patch("ash_assistant.requests.get")
-    def test_live_free_models_are_prioritized_and_cached(self, get: Mock) -> None:
-        response = Mock(status_code=200)
-        response.json.return_value = {
-            "data": [
-                {"id": "deepseek/deepseek-chat-v3:free"},
-                {"id": "mistralai/mistral-small:free"},
-                {"id": "deepseek/deepseek-r1:free"},
-                {"id": "qwen/qwen3-8b:free"},
-                {"id": "meta-llama/llama-3.1-8b-instruct:free"},
-                {"id": "google/gemma-3-4b-it:free"},
-                {"id": "nvidia/llama-3.1-nemotron:free"},
+    @patch("ash_assistant.get_google_gemini_model_chain", return_value=["test-model"])
+    @patch("ash_assistant.requests.post")
+    def test_gemini_retries_without_thinking_config_when_rejected(
+        self, post: Mock, _model_chain: Mock
+    ) -> None:
+        rejected = Mock(status_code=400, reason="Bad Request")
+        rejected.text = "Unknown field thinkingConfig"
+        successful = Mock(status_code=200)
+        successful.json.return_value = {
+            "candidates": [
+                {"content": {"parts": [{"text": "ঠিক আছে।"}]}}
             ]
         }
-        get.return_value = response
-        expected = [
-            "google/gemma-3-4b-it:free",
-            "meta-llama/llama-3.1-8b-instruct:free",
-            "qwen/qwen3-8b:free",
-            "mistralai/mistral-small:free",
-            "nvidia/llama-3.1-nemotron:free",
-            "deepseek/deepseek-chat-v3:free",
-            "openrouter/free",
-        ]
+        post.side_effect = [rejected, successful]
 
-        with patch.dict(ash_assistant._LIVE_MODEL_CACHE, {}, clear=True):
-            first = ash_assistant.get_live_openrouter_free_models(
-                "https://openrouter.ai", "test-key"
-            )
-            second = ash_assistant.get_live_openrouter_free_models(
-                "https://openrouter.ai/api/v1", "test-key"
-            )
-
-        self.assertEqual(first, expected)
-        self.assertEqual(second, expected)
-        self.assertNotIn("deepseek/deepseek-r1:free", first)
-        get.assert_called_once_with(
-            "https://openrouter.ai/api/v1/models",
-            headers={"Authorization": "Bearer test-key"},
-            timeout=(3, 8),
+        answer = ash_assistant.ask_gemini(
+            "রুটিন বলো",
+            "gemini-key",
+            "test-model",
+            context="Test schedule",
         )
 
-    def test_openrouter_chain_tries_selected_router_then_five_live_models(self) -> None:
-        live_models = [
-            "google/gemma-a:free",
-            "google/gemma-b:free",
-            "meta-llama/model-a:free",
-            "qwen/model-a:free",
-            "mistralai/model-a:free",
-            "nvidia/model-a:free",
-            "openrouter/free",
-        ]
-        with patch(
-            "ash_assistant.get_live_openrouter_free_models",
-            return_value=live_models,
-        ):
-            model_chain = ash_assistant.get_openrouter_model_chain(
-                "deprecated/model:free",
-                "https://openrouter.ai",
-                "test-key",
+        self.assertEqual(answer, "ঠিক আছে।")
+        self.assertEqual(post.call_count, 2)
+        self.assertIn(
+            "thinkingConfig",
+            post.call_args_list[0].kwargs["json"]["generationConfig"],
+        )
+        self.assertNotIn(
+            "thinkingConfig",
+            post.call_args_list[1].kwargs["json"]["generationConfig"],
+        )
+
+    def test_local_voice_fallback_parses_add_and_cancel_from_sqlite(self) -> None:
+        now = datetime(2026, 12, 9, 12, 0, tzinfo=ZoneInfo("Asia/Dhaka"))
+        add_action = ash_assistant._classify_local_voice_command(
+            "আগামীকাল বিকেল ৫টা থেকে ৬টা পর্যন্ত প্রজেক্ট মিটিং অ্যাড করো",
+            now,
+        )
+        self.assertEqual(add_action["action"], "ADD_SCHEDULE")
+        self.assertEqual(add_action["category"], "Project")
+        self.assertEqual(add_action["title"], "প্রজেক্ট মিটিং")
+        self.assertEqual(add_action["start_time"], "17:00")
+        self.assertEqual(add_action["end_time"], "18:00")
+        self.assertEqual(add_action["date"], "2026-12-10")
+        english_add_action = ash_assistant._classify_local_voice_command(
+            "Add project meeting tomorrow from 5 PM to 6 PM",
+            now,
+        )
+        self.assertEqual(english_add_action["action"], "ADD_SCHEDULE")
+        self.assertEqual(english_add_action["start_time"], "17:00")
+        self.assertEqual(english_add_action["end_time"], "18:00")
+
+        scheduled_day = date(2026, 12, 10)
+        database.create_task_with_schedule(
+            "Project Meeting",
+            datetime(2026, 12, 10, 17, 0, tzinfo=ZoneInfo("Asia/Dhaka")).isoformat(),
+            datetime(2026, 12, 10, 18, 0, tzinfo=ZoneInfo("Asia/Dhaka")).isoformat(),
+            "Project / Work",
+        )
+        cancel_action = ash_assistant._classify_local_voice_command(
+            "কালকের প্রজেক্ট মিটিংটা ক্যানসেল করে দাও",
+            now,
+        )
+        self.assertEqual(cancel_action["action"], "CANCEL_SCHEDULE")
+        self.assertEqual(cancel_action["target_title"], "Project Meeting")
+        self.assertEqual(cancel_action["target_date"], scheduled_day.isoformat())
+
+    @patch("ash_assistant.requests.post")
+    def test_voice_add_uses_local_engine_when_gemini_and_groq_are_unavailable(
+        self,
+        post: Mock,
+    ) -> None:
+        post.side_effect = ash_assistant.requests.ReadTimeout("Gemini read timed out")
+        utterance = (
+            "আগামীকাল বিকেল ৫টা থেকে ৬টা পর্যন্ত "
+            "প্রজেক্ট মিটিং অ্যাড করো"
+        )
+        with patch("ash_assistant.get_groq_stt_key", return_value=""):
+            intent = ash_assistant.classify_voice_command(
+                utterance,
+                "gemini-key",
+                ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL,
+                now=datetime(2026, 12, 9, 12, 0, tzinfo=ZoneInfo("Asia/Dhaka")),
             )
 
-        self.assertEqual(
-            model_chain,
-            [
-                "deprecated/model:free",
-                "openrouter/free",
-                "google/gemma-a:free",
-                "google/gemma-b:free",
-                "meta-llama/model-a:free",
-                "qwen/model-a:free",
-                "mistralai/model-a:free",
-            ],
-        )
+        self.assertEqual(intent["action"], "ADD_SCHEDULE")
+        self.assertEqual(intent["title"], "প্রজেক্ট মিটিং")
+        self.assertEqual(intent["start_time"], "17:00")
+        self.assertEqual(intent["end_time"], "18:00")
+        post.assert_called_once()
 
     def test_local_schedule_response_uses_spoken_bangla_times(self) -> None:
         target_day = date(2026, 12, 2)
@@ -1156,8 +1249,14 @@ class AshAssistantTests(unittest.TestCase):
         self.assertEqual(opened, [True])
         self.assertEqual(print_phrase.call_count, 2)
         self.assertEqual(microphone_instances[0].sample_rate, 16000)
-        self.assertEqual(recognized.pause_threshold, 0.8)
-        self.assertEqual(recognized.non_speaking_duration, 0.4)
+        self.assertEqual(
+            recognized.pause_threshold,
+            ash_assistant.VOICE_PAUSE_THRESHOLD,
+        )
+        self.assertEqual(
+            recognized.non_speaking_duration,
+            ash_assistant.VOICE_NON_SPEAKING_DURATION,
+        )
         recognized.adjust_for_ambient_noise.assert_called_once_with(
             source, duration=0.5
         )
@@ -1166,7 +1265,7 @@ class AshAssistantTests(unittest.TestCase):
         self.assertEqual(recognized.dynamic_energy_adjustment_damping, 0.15)
         self.assertEqual(
             recognized.listen.call_args.kwargs["phrase_time_limit"],
-            6,
+            ash_assistant.VOICE_PHRASE_TIME_LIMIT,
         )
         self.assertEqual(
             recognized.listen.call_args.kwargs["timeout"],
@@ -1299,138 +1398,60 @@ class AshAssistantTests(unittest.TestCase):
 
         self.assertEqual(result, "ajke schedule bolo")
         recognizer.adjust_for_ambient_noise.assert_not_called()
-        self.assertEqual(recognizer.listen.call_args.kwargs["timeout"], 1.5)
+        self.assertEqual(
+            recognizer.pause_threshold,
+            ash_assistant.VOICE_PAUSE_THRESHOLD,
+        )
+        self.assertEqual(
+            recognizer.non_speaking_duration,
+            ash_assistant.VOICE_NON_SPEAKING_DURATION,
+        )
+        self.assertEqual(
+            recognizer.listen.call_args.kwargs["timeout"],
+            ash_assistant.VOICE_FOLLOW_UP_TIMEOUT,
+        )
         self.assertEqual(
             recognizer.listen.call_args.kwargs["phrase_time_limit"],
-            6,
+            ash_assistant.VOICE_PHRASE_TIME_LIMIT,
         )
 
-    @patch(
-        "ash_assistant.get_live_openrouter_free_models",
-        return_value=[
-            "google/gemma-3-4b-it:free",
-            "meta-llama/llama-3.3-70b-instruct:free",
-        ],
-    )
     @patch("ash_assistant.requests.post")
-    def test_rate_limit_retries_with_openrouter_free_and_headers(
-        self, post: Mock, _live_models: Mock
-    ) -> None:
-        limited = Mock(status_code=429, reason="Rate Limit")
-        missing = Mock(status_code=404, reason="Not Found")
+    def test_gemini_falls_back_only_with_configured_models(self, post: Mock) -> None:
+        not_found = Mock(status_code=404, reason="Not Found")
         successful = Mock(status_code=200)
-        successful.json.return_value = {
-            "choices": [{"message": {"content": "Your next task is to study."}}]
-        }
-        post.side_effect = [limited, missing, successful]
+        successful.json.return_value = {"candidates": [{"content": {"parts": [
+            {"text": "Your next task is to study."}
+        ]}}]}
+        post.side_effect = [not_found, successful]
 
-        answer = ash_assistant.ask_openrouter(
+        answer = ash_assistant.ask_gemini(
             "What next?",
             "test-key",
-            "https://openrouter.ai",
-            ash_assistant.FREE_MODELS[0],
+            ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL,
             context="Test schedule",
         )
 
         self.assertEqual(answer, "Your next task is to study.")
-        self.assertEqual(post.call_count, 3)
-        first_call, second_call, third_call = post.call_args_list
-        self.assertEqual(
-            first_call.args[0],
-            "https://openrouter.ai/api/v1/chat/completions",
-        )
-        self.assertEqual(first_call.kwargs["headers"]["Authorization"], "Bearer test-key")
-        self.assertEqual(
-            first_call.kwargs["headers"]["HTTP-Referer"], "http://localhost"
-        )
-        self.assertEqual(first_call.kwargs["headers"]["X-Title"], "StudyFlow Planner")
-        self.assertEqual(first_call.kwargs["timeout"], (4, 12))
-        self.assertEqual(
-            second_call.kwargs["json"]["model"],
-            "google/gemma-3-4b-it:free",
-        )
-        self.assertEqual(
-            third_call.kwargs["json"]["model"],
-            "meta-llama/llama-3.3-70b-instruct:free",
-        )
-        self.assertEqual(first_call.kwargs["json"]["max_tokens"], 800)
-        self.assertEqual(
-            first_call.kwargs["json"]["reasoning"], {"effort": "none"}
-        )
-        system_prompt = first_call.kwargs["json"]["messages"][0]["content"]
-        self.assertIn("Bangla script", system_prompt)
-        self.assertIn("বাংলা লিপি", system_prompt)
-        self.assertIn("সকাল ১০টা ২০ মিনিটে", system_prompt)
-        self.assertIn("next Thursday", system_prompt)
-        self.assertIn("Never read the schedule line-by-line", system_prompt)
-        self.assertIn("4 to 5 short, rhythmic sentences", system_prompt)
-        self.assertIn("8 to 14 words", system_prompt)
-        self.assertIn("broken English fragments", system_prompt)
-        self.assertIn("emotionally caring", system_prompt)
-        self.assertIn("one practical suggestion", system_prompt)
-        self.assertIn("Never write 24-hour times, colons, hyphens, or dashes", system_prompt)
-        self.assertIn("never guess a weekday or date", system_prompt)
-        self.assertIn("Do not mention irrelevant background scanner", system_prompt)
-        self.assertIn("Never output Hindi or Devanagari", system_prompt)
-        self.assertIn("Never add leading zeros", system_prompt)
-        self.assertIn("Maam as 'ম্যাম' and Sir as 'স্যার'", system_prompt)
-
-    @patch(
-        "ash_assistant.get_live_openrouter_free_models",
-        return_value=["google/gemma-3-4b-it:free"],
-    )
-    @patch("ash_assistant.requests.post")
-    def test_empty_model_response_falls_through_to_next_free_model(
-        self, post: Mock, _live_models: Mock
-    ) -> None:
-        empty = Mock(status_code=200)
-        empty.json.return_value = {"choices": [{"message": {"content": " "}}]}
-        successful = Mock(status_code=200)
-        successful.json.return_value = {
-            "choices": [{"message": {"content": "Try this next."}}]
-        }
-        post.side_effect = [empty, successful]
-
-        answer = ash_assistant.ask_openrouter(
-            "What next?",
-            "test-key",
-            "https://openrouter.ai",
-            ash_assistant.FREE_MODELS[0],
-            context="Test schedule",
-        )
-
-        self.assertEqual(answer, "Try this next.")
         self.assertEqual(post.call_count, 2)
-        self.assertEqual(
-            post.call_args_list[1].kwargs["json"]["model"],
-            "google/gemma-3-4b-it:free",
+        self.assertTrue(
+            all(
+                call.args[0].startswith(ash_assistant.GOOGLE_GEMINI_BASE_URL)
+                for call in post.call_args_list
+            )
         )
 
-    @patch(
-        "ash_assistant.get_live_openrouter_free_models",
-        return_value=["google/gemma-3-4b-it:free"],
-    )
     @patch("ash_assistant.requests.post")
-    def test_openrouter_cleans_bangla_before_returning_for_display(
-        self, post: Mock, _live_models: Mock
-    ) -> None:
+    def test_gemini_cleans_bangla_before_returning_for_display(self, post: Mock) -> None:
         response = Mock(status_code=200)
-        response.json.return_value = {
-            "choices": [
-                {
-                    "message": {
-                        "content": "০২ ডিসেম্বর, बीच में, উর্মি মাম।"
-                    }
-                }
-            ]
-        }
+        response.json.return_value = {"candidates": [{"content": {"parts": [
+            {"text": "০২ ডিসেম্বর, बीच में, উর্মি মাম।"}
+        ]}}]}
         post.return_value = response
 
-        answer = ash_assistant.ask_openrouter(
+        answer = ash_assistant.ask_gemini(
             "আগামীকালের রুটিন কী?",
             "test-key",
-            "https://openrouter.ai",
-            ash_assistant.FREE_MODELS[0],
+            ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL,
             context="Test schedule",
         )
 
@@ -1438,17 +1459,55 @@ class AshAssistantTests(unittest.TestCase):
         self.assertNotRegex(answer, r"[\u0900-\u0963\u0965-\u097f]")
 
     @patch("ash_assistant.requests.post")
-    def test_invalid_key_returns_clear_401_error(self, post: Mock) -> None:
-        post.return_value = Mock(status_code=401)
+    def test_invalid_gemini_key_falls_back_to_saved_groq_key(self, post: Mock) -> None:
+        rejected = Mock(status_code=401, reason="Unauthorized")
+        rejected.text = "invalid key"
+        groq_response = Mock(status_code=200)
+        groq_response.json.return_value = {
+            "choices": [{"message": {"content": "Groq still works"}}]
+        }
+        post.side_effect = [rejected, groq_response]
 
-        with self.assertRaisesRegex(RuntimeError, "401 Unauthorized"):
-            ash_assistant.ask_openrouter(
+        with patch("ash_assistant.get_groq_stt_key", return_value="gsk-test"):
+            answer = ash_assistant.ask_gemini(
                 "Hello",
                 "invalid-key",
-                "https://openrouter.ai",
-                ash_assistant.FREE_MODELS[0],
+                ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL,
                 context="",
             )
+        self.assertEqual(answer, "Groq still works")
+
+    def test_offline_voice_selects_female_voice_instead_of_default(self) -> None:
+        engine = Mock()
+        engine.getProperty.return_value = [
+            SimpleNamespace(id="david", name="Microsoft David"),
+            SimpleNamespace(id="zira", name="Microsoft Zira Desktop"),
+        ]
+
+        self.assertTrue(ash_assistant.select_female_pyttsx3_voice(engine))
+        engine.setProperty.assert_called_once_with("voice", "zira")
+
+    def test_microphone_sensitivity_updates_energy_threshold(self) -> None:
+        try:
+            ash_assistant.configure_microphone_sensitivity(2.0)
+            self.assertEqual(ash_assistant._mic_energy_threshold(), 200)
+            ash_assistant.configure_microphone_sensitivity(0.5)
+            self.assertEqual(ash_assistant._mic_energy_threshold(), 800)
+        finally:
+            ash_assistant.configure_microphone_sensitivity(1.0)
+
+    def test_offline_speech_is_skipped_when_no_female_voice_is_available(self) -> None:
+        engine = Mock()
+        engine.getProperty.return_value = [
+            SimpleNamespace(id="david", name="Microsoft David")
+        ]
+        pyttsx3 = SimpleNamespace(init=Mock(return_value=engine))
+
+        with patch.dict("sys.modules", {"pyttsx3": pyttsx3}):
+            ash_assistant._speak_offline("Please check the API key.", threading.Event())
+
+        engine.say.assert_not_called()
+        engine.stop.assert_called_once()
 
     def test_edge_voice_unloads_unique_audio_file_before_cleanup(self) -> None:
         class FakeCommunicate:
@@ -1547,7 +1606,14 @@ class AshAssistantTests(unittest.TestCase):
         self.assertNotIn("—", normalized)
         self.assertNotIn("(", normalized)
         self.assertNotIn(")", normalized)
-        self.assertTrue(normalized.endswith("। ..."))
+        self.assertTrue(normalized.endswith("।"))
+        self.assertNotIn("...", normalized)
+        self.assertEqual(
+            ash_assistant.prepare_text_for_tts("প্রথম বাক্য। দ্বিতীয় বাক্য।"),
+            "প্রথম বাক্য। দ্বিতীয় বাক্য।",
+        )
+        self.assertNotIn("ফর্কা", ash_assistant.prepare_text_for_tts("ফর্কা সময়"))
+        self.assertIn("ফাঁকা", ash_assistant.prepare_text_for_tts("ফর্কা সময়"))
         self.assertEqual(
             ash_assistant.prepare_text_for_tts("Starts at 10:20 AM."),
             "Starts at 10 20 AM.",
@@ -1853,34 +1919,6 @@ class AshAssistantTests(unittest.TestCase):
         self.assertEqual(chunks[:1], ["First sentence. Second sentence."])
         self.assertGreater(len(chunks), 1)
         self.assertTrue(all(len(chunk) <= 180 for chunk in chunks))
-
-    @patch(
-        "ash_assistant.get_live_openrouter_free_models",
-        return_value=["google/gemma-3-4b-it:free"],
-    )
-    @patch("ash_assistant.requests.post")
-    def test_endpoint_accepts_api_v1_base_url(
-        self, post: Mock, _live_models: Mock
-    ) -> None:
-        response = Mock(status_code=200)
-        response.json.return_value = {
-            "choices": [{"message": {"content": "Hello."}}]
-        }
-        post.return_value = response
-
-        ash_assistant.ask_openrouter(
-            "Hello",
-            "test-key",
-            "https://openrouter.ai/api/v1/",
-            ash_assistant.FREE_MODELS[0],
-            context="",
-        )
-
-        self.assertEqual(
-            post.call_args.args[0],
-            "https://openrouter.ai/api/v1/chat/completions",
-        )
-
 
 if __name__ == "__main__":
     unittest.main()

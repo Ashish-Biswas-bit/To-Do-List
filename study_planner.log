@@ -3726,3 +3726,989 @@ edge_tts.exceptions.NoAudioReceived: No audio was received. Please verify that y
 
 2026-12-02 03:49:15,147 INFO ash_assistant: Google Gemini answered using model gemini-3.5-flash-lite
 2026-12-02 03:49:38,547 INFO ash_assistant: Google Gemini answered using model gemini-3.8-flash
+2026-12-02 10:06:40,715 INFO apscheduler.scheduler: Scheduler started
+2026-12-02 10:06:40,737 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-02 10:06:40,741 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-02 10:06:40,748 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-02 10:06:40,753 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-02 10:06:40,758 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-02 10:06:40,763 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-02 10:06:40,769 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-02 10:06:40,773 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-02 10:06:40,779 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-02 10:06:40,784 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-02 10:06:40,789 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-02 10:06:40,793 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-02 10:06:40,799 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-02 10:22:38,563 INFO apscheduler.scheduler: Scheduler started
+2026-12-02 10:22:38,585 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-02 10:22:38,591 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-02 10:22:38,597 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-02 10:22:38,603 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-02 10:22:38,610 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-02 10:22:38,616 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-02 10:22:38,622 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-02 10:22:38,629 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-02 10:22:38,635 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-02 10:22:38,642 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-02 10:22:38,648 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-02 10:22:38,654 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-02 10:22:38,660 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-02 10:23:31,516 INFO apscheduler.scheduler: Removed job planner-alarm:class:9:2026-12-02T11-20+06-00
+2026-12-02 10:23:31,518 INFO apscheduler.scheduler: Removed job planner-alarm:class:10:2026-12-02T12-10+06-00
+2026-12-02 10:23:31,519 INFO apscheduler.scheduler: Removed job planner-alarm:class:11:2026-12-02T13-40+06-00
+2026-12-02 10:23:31,520 INFO apscheduler.scheduler: Removed job planner-alarm:class:1:2026-12-03T09-45+06-00
+2026-12-02 10:23:31,521 INFO apscheduler.scheduler: Removed job planner-alarm:class:12:2026-12-03T12-10+06-00
+2026-12-02 10:23:31,522 INFO apscheduler.scheduler: Removed job planner-alarm:class:13:2026-12-03T13-40+06-00
+2026-12-02 10:23:31,523 INFO apscheduler.scheduler: Removed job planner-alarm:class:2:2026-12-05T09-30+06-00
+2026-12-02 10:23:31,524 INFO apscheduler.scheduler: Removed job planner-alarm:class:3:2026-12-05T10-20+06-00
+2026-12-02 10:23:31,525 INFO apscheduler.scheduler: Removed job planner-alarm:class:4:2026-12-08T10-20+06-00
+2026-12-02 10:23:31,526 INFO apscheduler.scheduler: Removed job planner-alarm:class:5:2026-12-08T11-20+06-00
+2026-12-02 10:23:31,527 INFO apscheduler.scheduler: Removed job planner-alarm:class:6:2026-12-08T12-10+06-00
+2026-12-02 10:23:31,528 INFO apscheduler.scheduler: Removed job planner-alarm:class:7:2026-12-08T13-40+06-00
+2026-12-02 10:23:31,529 INFO apscheduler.scheduler: Removed job planner-alarm:class:8:2026-12-09T09-30+06-00
+2026-12-02 10:23:31,574 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-02 10:23:31,599 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-02 10:23:31,611 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-02 10:23:31,623 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-02 10:23:31,635 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-02 10:23:31,647 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-02 10:23:31,659 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-02 10:23:31,672 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-02 10:23:31,684 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-02 10:23:31,696 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-02 10:23:31,708 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-02 10:23:31,720 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-02 10:23:31,731 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-02 10:23:47,631 WARNING ash_assistant: Google Gemini model fallback: HTTP 503 Service Unavailable from gemini-3.8-flash; response: {
+  "error": {
+    "code": 503,
+    "message": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.",
+    "status": "UNAVAILABLE"
+  }
+}
+
+2026-12-02 10:23:47,635 INFO __main__: AI provider unavailable; answering the schedule query locally.
+2026-12-02 10:29:26,699 WARNING ash_assistant: Google Gemini request failed: ReadTimeout: HTTPSConnectionPool(host='generativelanguage.googleapis.com', port=443): Read timed out. (read timeout=10)
+2026-12-02 10:29:26,700 INFO __main__: AI provider unavailable; answering the schedule query locally.
+2026-12-09 14:09:24,256 INFO apscheduler.scheduler: Scheduler started
+2026-12-09 14:09:24,279 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 14:09:24,285 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 14:09:24,290 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 14:09:24,295 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 14:09:24,302 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 14:09:24,312 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 14:09:24,317 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 14:09:24,324 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 14:09:24,331 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 14:09:24,337 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 14:09:24,342 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 14:09:24,348 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 14:09:24,353 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 14:19:59,354 INFO apscheduler.scheduler: Scheduler started
+2026-12-09 14:19:59,372 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 14:19:59,377 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 14:19:59,383 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 14:19:59,388 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 14:19:59,393 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 14:19:59,400 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 14:19:59,407 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 14:19:59,411 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 14:19:59,417 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 14:19:59,423 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 14:19:59,427 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 14:19:59,433 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 14:19:59,440 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 14:21:00,639 WARNING ash_assistant: Google Gemini request failed: ReadTimeout: HTTPSConnectionPool(host='generativelanguage.googleapis.com', port=443): Read timed out. (read timeout=10)
+2026-12-09 14:21:00,647 ERROR __main__: Ash could not answer the voice question.
+Traceback (most recent call last):
+  File "E:\My Totel Project\To-Do-List\main.py", line 3609, in _answer_voice_question
+    response = ash_assistant.ask_openrouter(
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 1058, in ask_openrouter
+    return _ask_google_gemini(
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 957, in _ask_google_gemini
+    raise OpenRouterUnavailableError(
+ash_assistant.OpenRouterUnavailableError: No Google Gemini model could answer. Last result: ReadTimeout: HTTPSConnectionPool(host='generativelanguage.googleapis.com', port=443): Read timed out. (read timeout=10)
+2026-12-09 14:21:01,145 INFO comtypes.client._code_cache: Could not import comtypes.gen, trying to create it.
+2026-12-09 14:21:01,148 INFO comtypes.client._code_cache: Created comtypes.gen directory: 'C:\Users\A\AppData\Local\Programs\Python\Python310\lib\site-packages\comtypes\gen'
+2026-12-09 14:21:01,150 INFO comtypes.client._code_cache: Writing __init__.py file: 'C:\Users\A\AppData\Local\Programs\Python\Python310\lib\site-packages\comtypes\gen\__init__.py'
+2026-12-09 14:21:01,204 INFO comtypes.client._code_cache: Using writeable comtypes cache directory: 'C:\Users\A\AppData\Local\Programs\Python\Python310\lib\site-packages\comtypes\gen'
+2026-12-09 14:21:01,278 INFO comtypes.client._generate: Could not import comtypes.gen._C866CA3A_32F7_11D2_9602_00C04F8EE628_0_5_4: No module named 'comtypes.gen._C866CA3A_32F7_11D2_9602_00C04F8EE628_0_5_4'
+2026-12-09 14:21:01,303 INFO comtypes.client._generate: # Generating comtypes.gen._C866CA3A_32F7_11D2_9602_00C04F8EE628_0_5_4
+2026-12-09 14:21:01,719 INFO comtypes.client._generate: # Generating comtypes.gen.SpeechLib
+2026-12-09 14:21:01,747 INFO comtypes.client._generate: Could not import comtypes.gen._00020430_0000_0000_C000_000000000046_0_2_0: No module named 'comtypes.gen._00020430_0000_0000_C000_000000000046_0_2_0'
+2026-12-09 14:21:01,750 INFO comtypes.client._generate: # Generating comtypes.gen._00020430_0000_0000_C000_000000000046_0_2_0
+2026-12-09 14:21:01,771 INFO comtypes.client._generate: # Generating comtypes.gen.stdole
+2026-12-09 14:21:24,764 WARNING ash_assistant: Google Gemini model fallback: HTTP 503 Service Unavailable from gemini-3.8-flash; response: {
+  "error": {
+    "code": 503,
+    "message": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.",
+    "status": "UNAVAILABLE"
+  }
+}
+
+2026-12-09 14:21:26,650 INFO ash_assistant: Google Gemini answered using model gemini-3.5-flash-lite
+2026-12-09 14:21:45,184 WARNING ash_assistant: Google Gemini model fallback: HTTP 503 Service Unavailable from gemini-3.8-flash; response: {
+  "error": {
+    "code": 503,
+    "message": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.",
+    "status": "UNAVAILABLE"
+  }
+}
+
+2026-12-09 14:21:46,352 INFO ash_assistant: Google Gemini answered using model gemini-3.5-flash-lite
+2026-12-09 14:22:49,340 WARNING ash_assistant: Google Gemini request failed: ReadTimeout: HTTPSConnectionPool(host='generativelanguage.googleapis.com', port=443): Read timed out. (read timeout=10)
+2026-12-09 16:59:13,839 INFO apscheduler.scheduler: Scheduler started
+2026-12-09 16:59:13,851 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 16:59:13,854 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 16:59:13,857 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 16:59:13,859 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 16:59:13,862 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 16:59:13,865 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 16:59:13,868 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 16:59:13,871 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 16:59:13,874 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 16:59:13,877 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 16:59:13,880 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 16:59:13,883 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 16:59:13,886 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:00:45,252 ERROR __main__: Application startup failed.
+Traceback (most recent call last):
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\tkinter\__init__.py", line 1921, in __call__
+    return self.func(*args)
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\tkinter\__init__.py", line 839, in callit
+    func(*args)
+  File "E:\My Totel Project\To-Do-List\main.py", line 490, in _refresh_weekly_after_resize
+    self._refresh_weekly_routine()
+  File "E:\My Totel Project\To-Do-List\main.py", line 2119, in _refresh_weekly_routine
+    child.destroy()
+  File "E:\My Totel Project\To-Do-List\.venv\lib\site-packages\customtkinter\windows\widgets\core_widget_classes\ctk_base_class.py", line 98, in destroy
+    tkinter.Frame.destroy(self)
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\tkinter\__init__.py", line 2608, in destroy
+    for c in list(self.children.values()): c.destroy()
+  File "E:\My Totel Project\To-Do-List\.venv\lib\site-packages\customtkinter\windows\widgets\core_widget_classes\ctk_base_class.py", line 98, in destroy
+    tkinter.Frame.destroy(self)
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\tkinter\__init__.py", line 2608, in destroy
+    for c in list(self.children.values()): c.destroy()
+  File "E:\My Totel Project\To-Do-List\.venv\lib\site-packages\customtkinter\windows\widgets\ctk_label.py", line 167, in destroy
+    super().destroy()
+  File "E:\My Totel Project\To-Do-List\.venv\lib\site-packages\customtkinter\windows\widgets\core_widget_classes\ctk_base_class.py", line 99, in destroy
+    CTkAppearanceModeBaseClass.destroy(self)
+  File "E:\My Totel Project\To-Do-List\.venv\lib\site-packages\customtkinter\windows\widgets\appearance_mode\appearance_mode_base_class.py", line 20, in destroy
+    AppearanceModeTracker.remove(self._set_appearance_mode)
+  File "E:\My Totel Project\To-Do-List\.venv\lib\site-packages\customtkinter\windows\widgets\appearance_mode\appearance_mode_tracker.py", line 41, in remove
+    cls.callback_list.remove(callback)
+RecursionError: maximum recursion depth exceeded in comparison
+
+During handling of the above exception, another exception occurred:
+
+RecursionError: maximum recursion depth exceeded while calling a Python object
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "E:\My Totel Project\To-Do-List\main.py", line 4865, in main
+    StudyPlannerApp().run()
+  File "E:\My Totel Project\To-Do-List\main.py", line 4852, in run
+    self.root.mainloop()
+  File "E:\My Totel Project\To-Do-List\.venv\lib\site-packages\customtkinter\windows\ctk_tk.py", line 170, in mainloop
+    super().mainloop(*args, **kwargs)
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\tkinter\__init__.py", line 1458, in mainloop
+    self.tk.mainloop(n)
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\tkinter\__init__.py", line 1925, in __call__
+    self.widget._report_exception()
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\tkinter\__init__.py", line 1641, in _report_exception
+    root.report_callback_exception(exc, val, tb)
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\tkinter\__init__.py", line 2379, in report_callback_exception
+    traceback.print_exception(exc, val, tb)
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\traceback.py", line 119, in print_exception
+    te = TracebackException(type(value), value, tb, limit=limit, compact=True)
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\traceback.py", line 502, in __init__
+    self.stack = StackSummary.extract(
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\traceback.py", line 383, in extract
+    f.line
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\traceback.py", line 306, in line
+    self._line = linecache.getline(self.filename, self.lineno)
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\linecache.py", line 30, in getline
+    lines = getlines(filename, module_globals)
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\linecache.py", line 46, in getlines
+    return updatecache(filename, module_globals)
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\linecache.py", line 136, in updatecache
+    with tokenize.open(fullname) as fp:
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\tokenize.py", line 394, in open
+    buffer = _builtin_open(filename, 'rb')
+RecursionError: maximum recursion depth exceeded while calling a Python object
+2026-12-09 17:17:33,434 INFO apscheduler.scheduler: Scheduler started
+2026-12-09 17:17:33,446 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:17:33,449 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:17:33,452 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:17:33,454 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:17:33,458 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:17:33,462 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:17:33,465 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:17:33,469 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:17:33,470 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:17:33,474 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:17:33,478 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:17:33,482 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:17:33,485 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:27:14,074 WARNING ash_assistant: Google Gemini request failed: ReadTimeout: HTTPSConnectionPool(host='generativelanguage.googleapis.com', port=443): Read timed out. (read timeout=10)
+2026-12-09 17:27:14,084 INFO __main__: AI provider unavailable; answering the schedule query locally.
+2026-12-09 17:27:58,239 WARNING ash_assistant: Google Gemini request failed: ReadTimeout: HTTPSConnectionPool(host='generativelanguage.googleapis.com', port=443): Read timed out. (read timeout=10)
+2026-12-09 17:27:58,241 INFO __main__: AI provider unavailable; answering the schedule query locally.
+2026-12-09 17:32:37,480 INFO apscheduler.scheduler: Scheduler started
+2026-12-09 17:32:37,502 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:32:37,508 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:32:37,515 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:32:37,521 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:32:37,527 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:32:37,535 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:32:37,543 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:32:37,548 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:32:37,554 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:32:37,560 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:32:37,564 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:32:37,569 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:32:37,573 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:33:05,747 WARNING ash_assistant: Google Gemini request failed: ReadTimeout: HTTPSConnectionPool(host='generativelanguage.googleapis.com', port=443): Read timed out. (read timeout=10)
+2026-12-09 17:33:05,761 INFO __main__: AI provider unavailable; answering the schedule query locally.
+2026-12-09 17:33:11,767 WARNING ash_assistant: edge-TTS speech failed; trying Google Translate TTS.
+Traceback (most recent call last):
+  File "E:\My Totel Project\To-Do-List\.venv\lib\site-packages\edge_tts\communicate.py", line 613, in save
+    async for message in self.stream():
+  File "E:\My Totel Project\To-Do-List\.venv\lib\site-packages\edge_tts\communicate.py", line 588, in stream
+    async for message in self.__stream():
+  File "E:\My Totel Project\To-Do-List\.venv\lib\site-packages\edge_tts\communicate.py", line 478, in __stream
+    async for received in websocket:
+  File "E:\My Totel Project\To-Do-List\.venv\lib\site-packages\aiohttp\client_ws.py", line 565, in __anext__
+    msg = await self.receive()
+  File "E:\My Totel Project\To-Do-List\.venv\lib\site-packages\aiohttp\client_ws.py", line 427, in receive
+    msg = await self._reader.read()
+  File "aiohttp/_websocket/reader_py.py", line 140, in read
+  File "aiohttp/_websocket/reader_py.py", line 137, in aiohttp._websocket.reader_c.WebSocketDataQueue.read
+asyncio.exceptions.CancelledError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\asyncio\tasks.py", line 458, in wait_for
+    fut.result()
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 2269, in speak_reply
+    _speak_with_edge_tts(source_text, stop_event, voice_preference)
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 2585, in _speak_with_edge_tts
+    asyncio.run(synthesize(str(path), selected_voice, chunk))
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\asyncio\runners.py", line 44, in run
+    return loop.run_until_complete(main)
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\asyncio\base_events.py", line 641, in run_until_complete
+    return future.result()
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 2563, in synthesize
+    await asyncio.wait_for(
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\asyncio\tasks.py", line 460, in wait_for
+    raise exceptions.TimeoutError() from exc
+asyncio.exceptions.TimeoutError
+2026-12-09 17:33:56,300 WARNING ash_assistant: Google Gemini model fallback: HTTP 503 Service Unavailable from gemini-3.8-flash; response: {
+  "error": {
+    "code": 503,
+    "message": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.",
+    "status": "UNAVAILABLE"
+  }
+}
+
+2026-12-09 17:33:58,382 WARNING ash_assistant: Google Gemini model fallback: HTTP 503 Service Unavailable from gemini-3.5-flash-lite; response: {
+  "error": {
+    "code": 503,
+    "message": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.",
+    "status": "UNAVAILABLE"
+  }
+}
+
+2026-12-09 17:37:24,728 INFO apscheduler.scheduler: Scheduler started
+2026-12-09 17:37:24,759 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:37:24,767 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:37:24,777 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:37:24,784 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:37:24,792 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:37:24,800 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:37:24,807 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:37:24,813 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:37:24,819 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:37:24,824 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:37:24,829 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:37:24,835 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:37:24,840 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:37:44,372 WARNING ash_assistant: Google Gemini model fallback: HTTP 503 Service Unavailable from gemini-3.8-flash; response: {
+  "error": {
+    "code": 503,
+    "message": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.",
+    "status": "UNAVAILABLE"
+  }
+}
+
+2026-12-09 17:37:47,037 INFO ash_assistant: Google Gemini answered using model gemini-3.5-flash-lite
+2026-12-09 17:38:17,158 WARNING ash_assistant: Google Gemini request failed: ReadTimeout: HTTPSConnectionPool(host='generativelanguage.googleapis.com', port=443): Read timed out. (read timeout=10)
+2026-12-09 17:38:17,166 ERROR __main__: Ash could not answer the voice question.
+Traceback (most recent call last):
+  File "E:\My Totel Project\To-Do-List\main.py", line 3898, in _answer_voice_question
+    intent = ash_assistant.classify_voice_command(
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 1243, in classify_voice_command
+    response = ask_openrouter(
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 1103, in ask_openrouter
+    return _ask_google_gemini(
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 970, in _ask_google_gemini
+    raise OpenRouterUnavailableError(
+ash_assistant.OpenRouterUnavailableError: No Google Gemini model could answer. Last result: ReadTimeout: HTTPSConnectionPool(host='generativelanguage.googleapis.com', port=443): Read timed out. (read timeout=10)
+2026-12-09 17:38:17,878 INFO comtypes.client._code_cache: Imported existing <module 'comtypes.gen' from 'E:\\My Totel Project\\To-Do-List\\.venv\\lib\\site-packages\\comtypes\\gen\\__init__.py'>
+2026-12-09 17:38:17,879 INFO comtypes.client._code_cache: Using writeable comtypes cache directory: 'E:\My Totel Project\To-Do-List\.venv\lib\site-packages\comtypes\gen'
+2026-12-09 17:38:38,347 WARNING ash_assistant: Google Gemini model fallback: HTTP 503 Service Unavailable from gemini-3.8-flash; response: {
+  "error": {
+    "code": 503,
+    "message": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.",
+    "status": "UNAVAILABLE"
+  }
+}
+
+2026-12-09 17:38:39,773 INFO ash_assistant: Google Gemini answered using model gemini-3.5-flash-lite
+2026-12-09 17:38:43,475 INFO apscheduler.scheduler: Removed job planner-alarm:class:1:2026-12-10T09-45+06-00
+2026-12-09 17:38:43,476 INFO apscheduler.scheduler: Removed job planner-alarm:class:12:2026-12-10T12-10+06-00
+2026-12-09 17:38:43,476 INFO apscheduler.scheduler: Removed job planner-alarm:class:13:2026-12-10T13-40+06-00
+2026-12-09 17:38:43,477 INFO apscheduler.scheduler: Removed job planner-alarm:class:2:2026-12-12T09-30+06-00
+2026-12-09 17:38:43,477 INFO apscheduler.scheduler: Removed job planner-alarm:class:3:2026-12-12T10-20+06-00
+2026-12-09 17:38:43,478 INFO apscheduler.scheduler: Removed job planner-alarm:class:4:2026-12-15T10-20+06-00
+2026-12-09 17:38:43,478 INFO apscheduler.scheduler: Removed job planner-alarm:class:5:2026-12-15T11-20+06-00
+2026-12-09 17:38:43,479 INFO apscheduler.scheduler: Removed job planner-alarm:class:6:2026-12-15T12-10+06-00
+2026-12-09 17:38:43,479 INFO apscheduler.scheduler: Removed job planner-alarm:class:7:2026-12-15T13-40+06-00
+2026-12-09 17:38:43,480 INFO apscheduler.scheduler: Removed job planner-alarm:class:8:2026-12-16T09-30+06-00
+2026-12-09 17:38:43,480 INFO apscheduler.scheduler: Removed job planner-alarm:class:9:2026-12-16T11-20+06-00
+2026-12-09 17:38:43,481 INFO apscheduler.scheduler: Removed job planner-alarm:class:10:2026-12-16T12-10+06-00
+2026-12-09 17:38:43,482 INFO apscheduler.scheduler: Removed job planner-alarm:class:11:2026-12-16T13-40+06-00
+2026-12-09 17:38:43,503 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:38:43,508 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:38:43,515 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:38:43,522 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:38:43,527 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:38:43,534 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:38:43,540 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:38:43,547 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:38:43,553 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:38:43,559 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:38:43,565 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:38:43,571 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:38:43,577 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:38:43,583 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_task_checkin" to job store "default"
+2026-12-09 17:38:43,589 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 17:39:12,061 WARNING ash_assistant: Google Gemini model fallback: HTTP 503 Service Unavailable from gemini-3.8-flash; response: {
+  "error": {
+    "code": 503,
+    "message": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.",
+    "status": "UNAVAILABLE"
+  }
+}
+
+2026-12-09 17:39:13,701 INFO ash_assistant: Google Gemini answered using model gemini-3.5-flash-lite
+2026-12-09 17:39:13,704 ERROR __main__: Ash could not answer the voice question.
+Traceback (most recent call last):
+  File "E:\My Totel Project\To-Do-List\main.py", line 3898, in _answer_voice_question
+    intent = ash_assistant.classify_voice_command(
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 1264, in classify_voice_command
+    raise RuntimeError("The AI returned an unsupported voice action.")
+RuntimeError: The AI returned an unsupported voice action.
+2026-12-09 17:39:38,932 WARNING ash_assistant: Google Gemini request failed: ReadTimeout: HTTPSConnectionPool(host='generativelanguage.googleapis.com', port=443): Read timed out. (read timeout=10)
+2026-12-09 17:39:38,933 INFO __main__: AI provider unavailable; answering the schedule query locally.
+2026-12-09 17:40:00,001 INFO apscheduler.executors.default: Running job "VoiceNotifier._fire_alert (trigger: date[2026-12-09 17:40:00 +06], next run at: 2026-12-09 17:40:00 +06)" (scheduled at 2026-12-09 17:40:00+06:00)
+2026-12-09 17:40:00,002 INFO apscheduler.scheduler: Removed job planner-alarm:schedule:36:2026-12-09T17-40+06-00
+2026-12-09 17:40:00,058 INFO apscheduler.executors.default: Job "VoiceNotifier._fire_alert (trigger: date[2026-12-09 17:40:00 +06], next run at: 2026-12-09 17:40:00 +06)" executed successfully
+2026-12-09 18:15:22,890 INFO apscheduler.scheduler: Scheduler started
+2026-12-09 18:15:22,912 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 18:15:22,919 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 18:15:22,924 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 18:15:22,930 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 18:15:22,935 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 18:15:22,942 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 18:15:22,947 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 18:15:22,952 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 18:15:22,958 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 18:15:22,963 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 18:15:22,968 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 18:15:22,973 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 18:15:22,978 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 18:15:25,433 ERROR __main__: Schedule generation failed.
+Traceback (most recent call last):
+  File "E:\My Totel Project\To-Do-List\main.py", line 2988, in finish
+    plan = future.result()
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\concurrent\futures\_base.py", line 438, in result
+    return self.__get_result()
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\concurrent\futures\_base.py", line 390, in __get_result
+    raise self._exception
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\concurrent\futures\thread.py", line 52, in run
+    result = self.fn(*self.args, **self.kwargs)
+  File "E:\My Totel Project\To-Do-List\main.py", line 2972, in _make_and_store_schedule
+    plan = ai_planner.generate_schedule(
+  File "E:\My Totel Project\To-Do-List\ai_planner.py", line 229, in generate_schedule
+    busy = sorted(
+  File "E:\My Totel Project\To-Do-List\ai_planner.py", line 235, in <genexpr>
+    if datetime.fromisoformat(item["start_time"]) < window_end
+TypeError: can't compare offset-naive and offset-aware datetimes
+2026-12-09 18:15:52,448 ERROR __main__: Could not capture the question after the wake word.
+Traceback (most recent call last):
+  File "E:\My Totel Project\To-Do-List\main.py", line 3437, in _on_wake_detected
+    raise RuntimeError("The recognized speech did not contain a question.")
+RuntimeError: The recognized speech did not contain a question.
+2026-12-09 18:16:11,268 INFO __main__: Gemini unavailable; answering the schedule query locally.
+2026-12-09 18:16:17,557 WARNING ash_assistant: edge-TTS speech failed; trying Google Translate TTS.
+Traceback (most recent call last):
+  File "E:\My Totel Project\To-Do-List\.venv\lib\site-packages\edge_tts\communicate.py", line 613, in save
+    async for message in self.stream():
+  File "E:\My Totel Project\To-Do-List\.venv\lib\site-packages\edge_tts\communicate.py", line 588, in stream
+    async for message in self.__stream():
+  File "E:\My Totel Project\To-Do-List\.venv\lib\site-packages\edge_tts\communicate.py", line 461, in __stream
+    async with aiohttp.ClientSession(
+  File "E:\My Totel Project\To-Do-List\.venv\lib\site-packages\aiohttp\client.py", line 1765, in __aexit__
+    await self._resp.__aexit__(exc_type, exc, tb)
+  File "E:\My Totel Project\To-Do-List\.venv\lib\site-packages\aiohttp\client_ws.py", line 579, in __aexit__
+    await self.close()
+  File "E:\My Totel Project\To-Do-List\.venv\lib\site-packages\aiohttp\client_ws.py", line 366, in close
+    msg = await self._reader.read()
+  File "aiohttp/_websocket/reader_py.py", line 140, in read
+  File "aiohttp/_websocket/reader_py.py", line 137, in aiohttp._websocket.reader_c.WebSocketDataQueue.read
+asyncio.exceptions.CancelledError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\asyncio\tasks.py", line 458, in wait_for
+    fut.result()
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 1965, in speak_reply
+    _speak_with_edge_tts(source_text, stop_event, voice_preference)
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 2305, in _speak_with_edge_tts
+    asyncio.run(synthesize(str(path), selected_voice, chunk))
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\asyncio\runners.py", line 44, in run
+    return loop.run_until_complete(main)
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\asyncio\base_events.py", line 641, in run_until_complete
+    return future.result()
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 2283, in synthesize
+    await asyncio.wait_for(
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\asyncio\tasks.py", line 460, in wait_for
+    raise exceptions.TimeoutError() from exc
+asyncio.exceptions.TimeoutError
+2026-12-09 19:52:25,671 INFO apscheduler.scheduler: Scheduler started
+2026-12-09 19:52:25,696 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 19:52:25,701 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 19:52:25,707 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 19:52:25,714 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 19:52:25,721 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 19:52:25,727 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 19:52:25,733 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 19:52:25,740 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 19:52:25,746 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 19:52:25,753 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 19:52:25,759 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 19:52:25,766 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 19:52:25,771 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 19:52:28,692 ERROR __main__: Schedule generation failed.
+Traceback (most recent call last):
+  File "E:\My Totel Project\To-Do-List\main.py", line 2988, in finish
+    plan = future.result()
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\concurrent\futures\_base.py", line 438, in result
+    return self.__get_result()
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\concurrent\futures\_base.py", line 390, in __get_result
+    raise self._exception
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\concurrent\futures\thread.py", line 52, in run
+    result = self.fn(*self.args, **self.kwargs)
+  File "E:\My Totel Project\To-Do-List\main.py", line 2972, in _make_and_store_schedule
+    plan = ai_planner.generate_schedule(
+  File "E:\My Totel Project\To-Do-List\ai_planner.py", line 229, in generate_schedule
+    busy = sorted(
+  File "E:\My Totel Project\To-Do-List\ai_planner.py", line 235, in <genexpr>
+    if datetime.fromisoformat(item["start_time"]) < window_end
+TypeError: can't compare offset-naive and offset-aware datetimes
+2026-12-09 19:52:46,321 ERROR __main__: Ash could not answer the voice question.
+Traceback (most recent call last):
+  File "E:\My Totel Project\To-Do-List\main.py", line 3837, in _answer_voice_question
+    intent = ash_assistant.classify_voice_command(
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 952, in classify_voice_command
+    response = ask_gemini(
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 757, in ask_gemini
+    raise GeminiUnavailableError(
+ash_assistant.GeminiUnavailableError: Google Gemini API key is not configured.
+2026-12-09 19:53:03,000 ERROR __main__: Ash could not answer the voice question.
+Traceback (most recent call last):
+  File "E:\My Totel Project\To-Do-List\main.py", line 3837, in _answer_voice_question
+    intent = ash_assistant.classify_voice_command(
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 952, in classify_voice_command
+    response = ask_gemini(
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 757, in ask_gemini
+    raise GeminiUnavailableError(
+ash_assistant.GeminiUnavailableError: Google Gemini API key is not configured.
+2026-12-09 19:53:20,609 ERROR __main__: Ash could not answer the voice question.
+Traceback (most recent call last):
+  File "E:\My Totel Project\To-Do-List\main.py", line 3837, in _answer_voice_question
+    intent = ash_assistant.classify_voice_command(
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 952, in classify_voice_command
+    response = ask_gemini(
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 757, in ask_gemini
+    raise GeminiUnavailableError(
+ash_assistant.GeminiUnavailableError: Google Gemini API key is not configured.
+2026-12-09 21:34:28,375 INFO apscheduler.scheduler: Scheduler started
+2026-12-09 21:34:28,387 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 21:34:28,390 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 21:34:28,392 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 21:34:28,394 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 21:34:28,397 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 21:34:28,400 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 21:34:28,405 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 21:34:28,408 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 21:34:28,413 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 21:34:28,416 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 21:34:28,418 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 21:34:28,422 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 21:34:28,424 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 21:34:29,572 ERROR __main__: Schedule generation failed.
+Traceback (most recent call last):
+  File "E:\My Totel Project\To-Do-List\main.py", line 2988, in finish
+    plan = future.result()
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\concurrent\futures\_base.py", line 438, in result
+    return self.__get_result()
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\concurrent\futures\_base.py", line 390, in __get_result
+    raise self._exception
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\concurrent\futures\thread.py", line 52, in run
+    result = self.fn(*self.args, **self.kwargs)
+  File "E:\My Totel Project\To-Do-List\main.py", line 2972, in _make_and_store_schedule
+    plan = ai_planner.generate_schedule(
+  File "E:\My Totel Project\To-Do-List\ai_planner.py", line 229, in generate_schedule
+    busy = sorted(
+  File "E:\My Totel Project\To-Do-List\ai_planner.py", line 235, in <genexpr>
+    if datetime.fromisoformat(item["start_time"]) < window_end
+TypeError: can't compare offset-naive and offset-aware datetimes
+2026-12-09 21:34:48,526 WARNING ash_assistant: Groq STT request failed (ConnectTimeout): HTTPSConnectionPool(host='api.groq.com', port=443): Max retries exceeded with url: /openai/v1/audio/transcriptions (Caused by ConnectTimeoutError(<HTTPSConnection(host='api.groq.com', port=443) at 0x29ec968d6c0>, 'Connection to api.groq.com timed out. (connect timeout=5)'))
+2026-12-09 21:34:48,530 WARNING ash_assistant: Ash transcription failed (RuntimeError): Speech recognition service failed: ConnectTimeout: HTTPSConnectionPool(host='api.groq.com', port=443): Max retries exceeded with url: /openai/v1/audio/transcriptions (Caused by ConnectTimeoutError(<HTTPSConnection(host='api.groq.com', port=443) at 0x29ec968d6c0>, 'Connection to api.groq.com timed out. (connect timeout=5)'))
+2026-12-09 21:35:20,063 ERROR __main__: Ash could not answer the voice question.
+Traceback (most recent call last):
+  File "E:\My Totel Project\To-Do-List\main.py", line 3837, in _answer_voice_question
+    intent = ash_assistant.classify_voice_command(
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 952, in classify_voice_command
+    response = ask_gemini(
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 757, in ask_gemini
+    raise GeminiUnavailableError(
+ash_assistant.GeminiUnavailableError: Google Gemini API key is not configured.
+2026-12-09 21:35:25,537 WARNING ash_assistant: edge-TTS speech failed; trying Google Translate TTS.
+Traceback (most recent call last):
+  File "E:\My Totel Project\To-Do-List\main.py", line 3837, in _answer_voice_question
+    intent = ash_assistant.classify_voice_command(
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 952, in classify_voice_command
+    response = ask_gemini(
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 757, in ask_gemini
+    raise GeminiUnavailableError(
+ash_assistant.GeminiUnavailableError: Google Gemini API key is not configured.
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "E:\My Totel Project\To-Do-List\.venv\lib\site-packages\edge_tts\communicate.py", line 613, in save
+    async for message in self.stream():
+  File "E:\My Totel Project\To-Do-List\.venv\lib\site-packages\edge_tts\communicate.py", line 588, in stream
+    async for message in self.__stream():
+  File "E:\My Totel Project\To-Do-List\.venv\lib\site-packages\edge_tts\communicate.py", line 461, in __stream
+    async with aiohttp.ClientSession(
+  File "E:\My Totel Project\To-Do-List\.venv\lib\site-packages\aiohttp\client.py", line 1756, in __aenter__
+    self._resp: _RetType_co = await self._coro
+  File "E:\My Totel Project\To-Do-List\.venv\lib\site-packages\aiohttp\client.py", line 1312, in _ws_connect
+    resp = await self.request(
+  File "E:\My Totel Project\To-Do-List\.venv\lib\site-packages\aiohttp\client.py", line 900, in _request
+    resp = await handler(req)
+  File "E:\My Totel Project\To-Do-List\.venv\lib\site-packages\aiohttp\client.py", line 878, in _connect_and_send_request
+    await resp.start(conn)
+  File "E:\My Totel Project\To-Do-List\.venv\lib\site-packages\aiohttp\client_reqrep.py", line 745, in start
+    message, payload = await protocol.read()  # type: ignore[union-attr]
+  File "E:\My Totel Project\To-Do-List\.venv\lib\site-packages\aiohttp\streams.py", line 716, in read
+    await self._waiter
+asyncio.exceptions.CancelledError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\asyncio\tasks.py", line 458, in wait_for
+    fut.result()
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 2152, in speak_reply
+    _speak_with_edge_tts(source_text, stop_event, voice_preference)
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 2491, in _speak_with_edge_tts
+    asyncio.run(synthesize(str(path), selected_voice, chunk))
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\asyncio\runners.py", line 44, in run
+    return loop.run_until_complete(main)
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\asyncio\base_events.py", line 641, in run_until_complete
+    return future.result()
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 2469, in synthesize
+    await asyncio.wait_for(
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\asyncio\tasks.py", line 460, in wait_for
+    raise exceptions.TimeoutError() from exc
+asyncio.exceptions.TimeoutError
+2026-12-09 21:36:52,435 WARNING ash_assistant: Google Gemini request failed: ReadTimeout: HTTPSConnectionPool(host='generativelanguage.googleapis.com', port=443): Read timed out. (read timeout=10)
+2026-12-09 21:36:52,437 ERROR __main__: Ash could not answer the voice question.
+Traceback (most recent call last):
+  File "E:\My Totel Project\To-Do-List\main.py", line 3837, in _answer_voice_question
+    intent = ash_assistant.classify_voice_command(
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 952, in classify_voice_command
+    response = ask_gemini(
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 883, in ask_gemini
+    return _ask_google_gemini(
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 742, in _ask_google_gemini
+    raise GeminiUnavailableError(
+ash_assistant.GeminiUnavailableError: No Google Gemini model could answer. Last result: ReadTimeout: HTTPSConnectionPool(host='generativelanguage.googleapis.com', port=443): Read timed out. (read timeout=10)
+2026-12-09 21:37:22,709 WARNING ash_assistant: Google Gemini model fallback: HTTP 503 Service Unavailable from gemini-3.6-flash; response: {
+  "error": {
+    "code": 503,
+    "message": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.",
+    "status": "UNAVAILABLE"
+  }
+}
+
+2026-12-09 21:37:32,882 WARNING ash_assistant: Google Gemini request failed: ReadTimeout: HTTPSConnectionPool(host='generativelanguage.googleapis.com', port=443): Read timed out. (read timeout=10)
+2026-12-09 21:37:32,883 ERROR __main__: Ash could not answer the voice question.
+Traceback (most recent call last):
+  File "E:\My Totel Project\To-Do-List\main.py", line 3837, in _answer_voice_question
+    intent = ash_assistant.classify_voice_command(
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 952, in classify_voice_command
+    response = ask_gemini(
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 883, in ask_gemini
+    return _ask_google_gemini(
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 742, in _ask_google_gemini
+    raise GeminiUnavailableError(
+ash_assistant.GeminiUnavailableError: No Google Gemini model could answer. Last result: ReadTimeout: HTTPSConnectionPool(host='generativelanguage.googleapis.com', port=443): Read timed out. (read timeout=10)
+2026-12-09 21:37:49,620 INFO apscheduler.scheduler: Scheduler started
+2026-12-09 21:37:49,633 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 21:37:49,636 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 21:37:49,639 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 21:37:49,642 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 21:37:49,646 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 21:37:49,650 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 21:37:49,653 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 21:37:49,657 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 21:37:49,659 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 21:37:49,663 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 21:37:49,666 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 21:37:49,669 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 21:37:49,673 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 21:37:50,651 ERROR __main__: Schedule generation failed.
+Traceback (most recent call last):
+  File "E:\My Totel Project\To-Do-List\main.py", line 2988, in finish
+    plan = future.result()
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\concurrent\futures\_base.py", line 438, in result
+    return self.__get_result()
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\concurrent\futures\_base.py", line 390, in __get_result
+    raise self._exception
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\concurrent\futures\thread.py", line 52, in run
+    result = self.fn(*self.args, **self.kwargs)
+  File "E:\My Totel Project\To-Do-List\main.py", line 2972, in _make_and_store_schedule
+    plan = ai_planner.generate_schedule(
+  File "E:\My Totel Project\To-Do-List\ai_planner.py", line 229, in generate_schedule
+    busy = sorted(
+  File "E:\My Totel Project\To-Do-List\ai_planner.py", line 235, in <genexpr>
+    if datetime.fromisoformat(item["start_time"]) < window_end
+TypeError: can't compare offset-naive and offset-aware datetimes
+2026-12-09 21:38:11,186 WARNING ash_assistant: Google Gemini request failed: ReadTimeout: HTTPSConnectionPool(host='generativelanguage.googleapis.com', port=443): Read timed out. (read timeout=10)
+2026-12-09 21:38:11,197 ERROR __main__: Ash could not answer the voice question.
+Traceback (most recent call last):
+  File "E:\My Totel Project\To-Do-List\main.py", line 3837, in _answer_voice_question
+    intent = ash_assistant.classify_voice_command(
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 952, in classify_voice_command
+    response = ask_gemini(
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 883, in ask_gemini
+    return _ask_google_gemini(
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 742, in _ask_google_gemini
+    raise GeminiUnavailableError(
+ash_assistant.GeminiUnavailableError: No Google Gemini model could answer. Last result: ReadTimeout: HTTPSConnectionPool(host='generativelanguage.googleapis.com', port=443): Read timed out. (read timeout=10)
+2026-12-09 21:40:20,775 WARNING ash_assistant: Google Gemini request failed: ReadTimeout: HTTPSConnectionPool(host='generativelanguage.googleapis.com', port=443): Read timed out. (read timeout=10)
+2026-12-09 21:40:20,777 ERROR __main__: Ash could not answer the voice question.
+Traceback (most recent call last):
+  File "E:\My Totel Project\To-Do-List\main.py", line 3837, in _answer_voice_question
+    intent = ash_assistant.classify_voice_command(
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 952, in classify_voice_command
+    response = ask_gemini(
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 883, in ask_gemini
+    return _ask_google_gemini(
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 742, in _ask_google_gemini
+    raise GeminiUnavailableError(
+ash_assistant.GeminiUnavailableError: No Google Gemini model could answer. Last result: ReadTimeout: HTTPSConnectionPool(host='generativelanguage.googleapis.com', port=443): Read timed out. (read timeout=10)
+2026-12-09 22:06:25,170 INFO apscheduler.scheduler: Scheduler started
+2026-12-09 22:06:25,181 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 22:06:25,184 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 22:06:25,186 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 22:06:25,190 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 22:06:25,192 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 22:06:25,196 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 22:06:25,201 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 22:06:25,204 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 22:06:25,206 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 22:06:25,211 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 22:06:25,214 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 22:06:25,216 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 22:06:25,219 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 22:06:26,305 ERROR __main__: Schedule generation failed.
+Traceback (most recent call last):
+  File "E:\My Totel Project\To-Do-List\main.py", line 2988, in finish
+    plan = future.result()
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\concurrent\futures\_base.py", line 438, in result
+    return self.__get_result()
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\concurrent\futures\_base.py", line 390, in __get_result
+    raise self._exception
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\concurrent\futures\thread.py", line 52, in run
+    result = self.fn(*self.args, **self.kwargs)
+  File "E:\My Totel Project\To-Do-List\main.py", line 2972, in _make_and_store_schedule
+    plan = ai_planner.generate_schedule(
+  File "E:\My Totel Project\To-Do-List\ai_planner.py", line 290, in generate_schedule
+    busy = sorted(
+  File "E:\My Totel Project\To-Do-List\ai_planner.py", line 296, in <genexpr>
+    if datetime.fromisoformat(item["start_time"]) < window_end
+TypeError: can't compare offset-naive and offset-aware datetimes
+2026-12-09 22:06:40,880 WARNING ash_assistant: Google Gemini model fallback: HTTP 400 Bad Request from gemini-3.5-flash-lite; response: {
+  "error": {
+    "code": 400,
+    "message": "Request contains an invalid argument.",
+    "status": "INVALID_ARGUMENT"
+  }
+}
+
+2026-12-09 22:07:06,071 WARNING ash_assistant: Google Gemini request failed: ReadTimeout: HTTPSConnectionPool(host='generativelanguage.googleapis.com', port=443): Read timed out. (read timeout=25)
+2026-12-09 22:07:06,073 WARNING ash_assistant: Google Gemini unavailable; trying Groq fallback: No Google Gemini model could answer. Last result: ReadTimeout: HTTPSConnectionPool(host='generativelanguage.googleapis.com', port=443): Read timed out. (read timeout=25)
+2026-12-09 22:07:06,222 WARNING ash_assistant: Groq chat fallback failed: Groq returned HTTP 404.
+2026-12-09 22:07:06,225 WARNING ash_assistant: Gemini and Groq are unavailable; using local schedule fallback. No Google Gemini model could answer. Last result: ReadTimeout: HTTPSConnectionPool(host='generativelanguage.googleapis.com', port=443): Read timed out. (read timeout=25)
+2026-12-09 22:07:11,524 WARNING ash_assistant: edge-TTS speech failed; trying Google Translate TTS.
+Traceback (most recent call last):
+  File "E:\My Totel Project\To-Do-List\.venv\lib\site-packages\edge_tts\communicate.py", line 613, in save
+    async for message in self.stream():
+  File "E:\My Totel Project\To-Do-List\.venv\lib\site-packages\edge_tts\communicate.py", line 588, in stream
+    async for message in self.__stream():
+  File "E:\My Totel Project\To-Do-List\.venv\lib\site-packages\edge_tts\communicate.py", line 461, in __stream
+    async with aiohttp.ClientSession(
+  File "E:\My Totel Project\To-Do-List\.venv\lib\site-packages\aiohttp\client.py", line 1765, in __aexit__
+    await self._resp.__aexit__(exc_type, exc, tb)
+  File "E:\My Totel Project\To-Do-List\.venv\lib\site-packages\aiohttp\client_ws.py", line 579, in __aexit__
+    await self.close()
+  File "E:\My Totel Project\To-Do-List\.venv\lib\site-packages\aiohttp\client_ws.py", line 366, in close
+    msg = await self._reader.read()
+  File "aiohttp/_websocket/reader_py.py", line 140, in read
+  File "aiohttp/_websocket/reader_py.py", line 137, in aiohttp._websocket.reader_c.WebSocketDataQueue.read
+asyncio.exceptions.CancelledError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\asyncio\tasks.py", line 458, in wait_for
+    fut.result()
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 2530, in speak_reply
+    _speak_with_edge_tts(source_text, stop_event, voice_preference)
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 2869, in _speak_with_edge_tts
+    asyncio.run(synthesize(str(path), selected_voice, chunk))
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\asyncio\runners.py", line 44, in run
+    return loop.run_until_complete(main)
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\asyncio\base_events.py", line 641, in run_until_complete
+    return future.result()
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 2847, in synthesize
+    await asyncio.wait_for(
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\asyncio\tasks.py", line 460, in wait_for
+    raise exceptions.TimeoutError() from exc
+asyncio.exceptions.TimeoutError
+2026-12-09 22:07:30,746 WARNING ash_assistant: Google Gemini model fallback: HTTP 400 Bad Request from gemini-3.5-flash-lite; response: {
+  "error": {
+    "code": 400,
+    "message": "Request contains an invalid argument.",
+    "status": "INVALID_ARGUMENT"
+  }
+}
+
+2026-12-09 22:07:35,548 WARNING ash_assistant: Google Gemini model fallback: HTTP 503 Service Unavailable from gemini-3.8-flash; response: {
+  "error": {
+    "code": 503,
+    "message": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.",
+    "status": "UNAVAILABLE"
+  }
+}
+
+2026-12-09 22:07:35,549 WARNING ash_assistant: Google Gemini unavailable; trying Groq fallback: No Google Gemini model could answer. Last result: HTTP 503 Service Unavailable from gemini-3.8-flash
+2026-12-09 22:07:35,694 WARNING ash_assistant: Groq chat fallback failed: Groq returned HTTP 404.
+2026-12-09 22:07:35,698 WARNING ash_assistant: Gemini and Groq are unavailable; using local schedule fallback. No Google Gemini model could answer. Last result: HTTP 503 Service Unavailable from gemini-3.8-flash
+2026-12-09 22:07:52,715 WARNING ash_assistant: Google Gemini model fallback: HTTP 400 Bad Request from gemini-3.5-flash-lite; response: {
+  "error": {
+    "code": 400,
+    "message": "Request contains an invalid argument.",
+    "status": "INVALID_ARGUMENT"
+  }
+}
+
+2026-12-09 22:08:17,941 WARNING ash_assistant: Google Gemini request failed: ReadTimeout: HTTPSConnectionPool(host='generativelanguage.googleapis.com', port=443): Read timed out. (read timeout=25)
+2026-12-09 22:08:17,942 WARNING ash_assistant: Google Gemini unavailable; trying Groq fallback: No Google Gemini model could answer. Last result: ReadTimeout: HTTPSConnectionPool(host='generativelanguage.googleapis.com', port=443): Read timed out. (read timeout=25)
+2026-12-09 22:08:18,122 WARNING ash_assistant: Groq chat fallback failed: Groq returned HTTP 404.
+2026-12-09 22:08:18,126 WARNING ash_assistant: Gemini and Groq are unavailable; using local schedule fallback. No Google Gemini model could answer. Last result: ReadTimeout: HTTPSConnectionPool(host='generativelanguage.googleapis.com', port=443): Read timed out. (read timeout=25)
+2026-12-09 22:08:36,202 WARNING ash_assistant: Google Gemini model fallback: HTTP 400 Bad Request from gemini-3.5-flash-lite; response: {
+  "error": {
+    "code": 400,
+    "message": "Request contains an invalid argument.",
+    "status": "INVALID_ARGUMENT"
+  }
+}
+
+2026-12-09 22:09:01,380 WARNING ash_assistant: Google Gemini request failed: ReadTimeout: HTTPSConnectionPool(host='generativelanguage.googleapis.com', port=443): Read timed out. (read timeout=25)
+2026-12-09 22:09:01,381 WARNING ash_assistant: Google Gemini unavailable; trying Groq fallback: No Google Gemini model could answer. Last result: ReadTimeout: HTTPSConnectionPool(host='generativelanguage.googleapis.com', port=443): Read timed out. (read timeout=25)
+2026-12-09 22:09:01,526 WARNING ash_assistant: Groq chat fallback failed: Groq returned HTTP 404.
+2026-12-09 22:09:01,530 WARNING ash_assistant: Gemini and Groq are unavailable; using local schedule fallback. No Google Gemini model could answer. Last result: ReadTimeout: HTTPSConnectionPool(host='generativelanguage.googleapis.com', port=443): Read timed out. (read timeout=25)
+2026-12-09 22:10:12,830 WARNING ash_assistant: Google Gemini model fallback: HTTP 400 Bad Request from gemini-3.5-flash-lite; response: {
+  "error": {
+    "code": 400,
+    "message": "Request contains an invalid argument.",
+    "status": "INVALID_ARGUMENT"
+  }
+}
+
+2026-12-09 22:10:17,080 WARNING ash_assistant: Google Gemini model fallback: HTTP 503 Service Unavailable from gemini-3.8-flash; response: {
+  "error": {
+    "code": 503,
+    "message": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.",
+    "status": "UNAVAILABLE"
+  }
+}
+
+2026-12-09 22:10:17,080 WARNING ash_assistant: Google Gemini unavailable; trying Groq fallback: No Google Gemini model could answer. Last result: HTTP 503 Service Unavailable from gemini-3.8-flash
+2026-12-09 22:10:17,251 WARNING ash_assistant: Groq chat fallback failed: Groq returned HTTP 404.
+2026-12-09 22:10:17,253 WARNING ash_assistant: Gemini and Groq are unavailable; using local schedule fallback. No Google Gemini model could answer. Last result: HTTP 503 Service Unavailable from gemini-3.8-flash
+2026-12-09 22:10:49,218 WARNING ash_assistant: Google Gemini model fallback: HTTP 400 Bad Request from gemini-3.5-flash-lite; response: {
+  "error": {
+    "code": 400,
+    "message": "Request contains an invalid argument.",
+    "status": "INVALID_ARGUMENT"
+  }
+}
+
+2026-12-09 22:11:14,351 WARNING ash_assistant: Google Gemini request failed: ReadTimeout: HTTPSConnectionPool(host='generativelanguage.googleapis.com', port=443): Read timed out. (read timeout=25)
+2026-12-09 22:11:14,351 WARNING ash_assistant: Google Gemini unavailable; trying Groq fallback: No Google Gemini model could answer. Last result: ReadTimeout: HTTPSConnectionPool(host='generativelanguage.googleapis.com', port=443): Read timed out. (read timeout=25)
+2026-12-09 22:11:14,449 WARNING ash_assistant: Groq chat fallback failed: Groq returned HTTP 404.
+2026-12-09 22:11:14,450 WARNING ash_assistant: Gemini and Groq are unavailable; using local schedule fallback. No Google Gemini model could answer. Last result: ReadTimeout: HTTPSConnectionPool(host='generativelanguage.googleapis.com', port=443): Read timed out. (read timeout=25)
+2026-12-09 22:11:19,471 WARNING ash_assistant: edge-TTS speech failed; trying Google Translate TTS.
+Traceback (most recent call last):
+  File "E:\My Totel Project\To-Do-List\.venv\lib\site-packages\edge_tts\communicate.py", line 613, in save
+    async for message in self.stream():
+  File "E:\My Totel Project\To-Do-List\.venv\lib\site-packages\edge_tts\communicate.py", line 588, in stream
+    async for message in self.__stream():
+  File "E:\My Totel Project\To-Do-List\.venv\lib\site-packages\edge_tts\communicate.py", line 478, in __stream
+    async for received in websocket:
+  File "E:\My Totel Project\To-Do-List\.venv\lib\site-packages\aiohttp\client_ws.py", line 565, in __anext__
+    msg = await self.receive()
+  File "E:\My Totel Project\To-Do-List\.venv\lib\site-packages\aiohttp\client_ws.py", line 427, in receive
+    msg = await self._reader.read()
+  File "aiohttp/_websocket/reader_py.py", line 140, in read
+  File "aiohttp/_websocket/reader_py.py", line 137, in aiohttp._websocket.reader_c.WebSocketDataQueue.read
+asyncio.exceptions.CancelledError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\asyncio\tasks.py", line 458, in wait_for
+    fut.result()
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 2530, in speak_reply
+    _speak_with_edge_tts(source_text, stop_event, voice_preference)
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 2869, in _speak_with_edge_tts
+    asyncio.run(synthesize(str(path), selected_voice, chunk))
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\asyncio\runners.py", line 44, in run
+    return loop.run_until_complete(main)
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\asyncio\base_events.py", line 641, in run_until_complete
+    return future.result()
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 2847, in synthesize
+    await asyncio.wait_for(
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\asyncio\tasks.py", line 460, in wait_for
+    raise exceptions.TimeoutError() from exc
+asyncio.exceptions.TimeoutError
+2026-12-09 22:12:44,725 INFO apscheduler.scheduler: Scheduler started
+2026-12-09 22:12:44,736 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 22:12:44,740 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 22:12:44,742 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 22:12:44,745 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 22:12:44,748 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 22:12:44,751 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 22:12:44,754 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 22:12:44,758 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 22:12:44,762 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 22:12:44,766 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 22:12:44,768 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 22:12:44,771 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 22:12:44,775 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 22:12:45,743 ERROR __main__: Schedule generation failed.
+Traceback (most recent call last):
+  File "E:\My Totel Project\To-Do-List\main.py", line 2988, in finish
+    plan = future.result()
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\concurrent\futures\_base.py", line 438, in result
+    return self.__get_result()
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\concurrent\futures\_base.py", line 390, in __get_result
+    raise self._exception
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\concurrent\futures\thread.py", line 52, in run
+    result = self.fn(*self.args, **self.kwargs)
+  File "E:\My Totel Project\To-Do-List\main.py", line 2972, in _make_and_store_schedule
+    plan = ai_planner.generate_schedule(
+  File "E:\My Totel Project\To-Do-List\ai_planner.py", line 290, in generate_schedule
+    busy = sorted(
+  File "E:\My Totel Project\To-Do-List\ai_planner.py", line 296, in <genexpr>
+    if datetime.fromisoformat(item["start_time"]) < window_end
+TypeError: can't compare offset-naive and offset-aware datetimes
+2026-12-09 22:43:37,612 INFO apscheduler.scheduler: Scheduler started
+2026-12-09 22:43:37,624 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 22:43:37,626 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 22:43:37,629 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 22:43:37,632 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 22:43:37,635 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 22:43:37,638 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 22:43:37,641 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 22:43:37,643 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 22:43:37,648 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 22:43:37,653 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 22:43:37,656 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 22:43:37,659 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 22:43:37,662 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-09 22:43:52,314 WARNING ash_assistant: Google Gemini model fallback: HTTP 400 Bad Request from gemini-3.5-flash-lite; response: {
+  "error": {
+    "code": 400,
+    "message": "Request contains an invalid argument.",
+    "status": "INVALID_ARGUMENT"
+  }
+}
+
+2026-12-09 22:43:52,950 WARNING ash_assistant: Google Gemini model fallback: HTTP 429 Too Many Requests from gemini-3.8-flash; response: {
+  "error": {
+    "code": 429,
+    "message": "You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \n* Quota exceede
+2026-12-09 22:43:52,951 WARNING ash_assistant: Google Gemini unavailable; trying Groq fallback: No Google Gemini model could answer. Last result: HTTP 429 Too Many Requests from gemini-3.8-flash
+2026-12-09 22:43:53,167 WARNING ash_assistant: Groq chat fallback failed: Groq returned HTTP 404.
+2026-12-09 22:43:53,170 WARNING ash_assistant: Gemini and Groq are unavailable; using local schedule fallback. No Google Gemini model could answer. Last result: HTTP 429 Too Many Requests from gemini-3.8-flash
+2026-12-09 22:44:15,619 WARNING ash_assistant: Google Gemini model fallback: HTTP 400 Bad Request from gemini-3.5-flash-lite; response: {
+  "error": {
+    "code": 400,
+    "message": "Request contains an invalid argument.",
+    "status": "INVALID_ARGUMENT"
+  }
+}
+
+2026-12-09 22:44:40,795 WARNING ash_assistant: Google Gemini request failed: ReadTimeout: HTTPSConnectionPool(host='generativelanguage.googleapis.com', port=443): Read timed out. (read timeout=25)
+2026-12-09 22:44:40,797 WARNING ash_assistant: Google Gemini unavailable; trying Groq fallback: No Google Gemini model could answer. Last result: ReadTimeout: HTTPSConnectionPool(host='generativelanguage.googleapis.com', port=443): Read timed out. (read timeout=25)
+2026-12-09 22:44:40,954 WARNING ash_assistant: Groq chat fallback failed: Groq returned HTTP 404.
+2026-12-09 22:44:40,959 WARNING ash_assistant: Gemini and Groq are unavailable; using local schedule fallback. No Google Gemini model could answer. Last result: ReadTimeout: HTTPSConnectionPool(host='generativelanguage.googleapis.com', port=443): Read timed out. (read timeout=25)

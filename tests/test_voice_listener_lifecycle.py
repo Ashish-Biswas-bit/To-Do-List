@@ -1,5 +1,6 @@
 import threading
 import unittest
+from collections.abc import Callable
 from unittest.mock import Mock, patch
 
 import main
@@ -16,11 +17,52 @@ def create_app() -> main.StudyPlannerApp:
     app._voice_stop = threading.Event()
     app._assistant_busy = threading.Event()
     app._voice_mic_lock = threading.Lock()
+    app.ash_enabled_flag = threading.Event()
+    app.ash_enabled_flag.set()
+    app._wake_restart_after_stop = False
+    app.ash_voice_button = Mock()
     app.assistant_status = Mock()
     return app
 
 
 class VoiceListenerLifecycleTests(unittest.TestCase):
+    def test_wake_only_prompt_shows_thinking_after_follow_up_capture(self) -> None:
+        app = create_app()
+        app._run_on_ui_thread = Mock(side_effect=lambda callback: callback())
+        app._answer_voice_question = Mock()
+
+        with (
+            patch("main.ash_assistant.play_listening_chime"),
+            patch(
+                "main.ash_assistant.listen_after_wake",
+                return_value="what time is my class",
+            ) as listen_after_wake,
+        ):
+            app._on_wake_detected(
+                Mock(),
+                Mock(),
+                "Hey Ash",
+                generation=0,
+                listener_stop=app._wake_stop,
+                busy_event=app._assistant_busy,
+                microphone_lock=app._voice_mic_lock,
+                voice_stop=app._voice_stop,
+            )
+
+        statuses = [
+            call.kwargs["text"]
+            for call in app.assistant_status.configure.call_args_list
+        ]
+        self.assertEqual(statuses, ["Ash: Ask now...", "Ash: Thinking..."])
+        listen_after_wake.assert_called_once()
+        app._answer_voice_question.assert_called_once_with(
+            "what time is my class",
+            generation=0,
+            listener_stop=app._wake_stop,
+            voice_stop=app._voice_stop,
+            busy_event=app._assistant_busy,
+        )
+
     def test_saving_settings_does_not_restart_the_live_voice_listener(self) -> None:
         app = object.__new__(main.StudyPlannerApp)
         app.lead_time_entries = {}
@@ -31,18 +73,12 @@ class VoiceListenerLifecycleTests(unittest.TestCase):
         app.theme_menu = Mock()
         app.theme_menu.get.return_value = "Dark"
         app.alarm_sound_path = ""
-        app.ai_provider_menu = Mock()
-        app.ai_provider_menu.get.return_value = (
-            main.ash_assistant.AI_PROVIDER_GOOGLE_GEMINI
-        )
-        app.openrouter_base_url_entry = Mock()
-        app.openrouter_base_url_entry.get.return_value = "https://googleapis.com"
-        app.openrouter_model_menu = Mock()
-        app.openrouter_model_menu.get.return_value = (
+        app.gemini_model_menu = Mock()
+        app.gemini_model_menu.get.return_value = (
             main.ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL
         )
-        app.openrouter_api_key_entry = Mock()
-        app.openrouter_api_key_entry.get.return_value = "gemini-key"
+        app.gemini_api_key_entry = Mock()
+        app.gemini_api_key_entry.get.return_value = "gemini-key"
         app.groq_stt_key_entry = Mock()
         app.groq_stt_key_entry.get.return_value = ""
         app.assistant_voice_menu = Mock()
@@ -55,16 +91,17 @@ class VoiceListenerLifecycleTests(unittest.TestCase):
         app.elevenlabs_api_key_entry.get.return_value = ""
         app.direct_conversation_checkbox = Mock()
         app.direct_conversation_checkbox.get.return_value = 0
+        app.mic_sensitivity_slider = Mock()
+        app.mic_sensitivity_slider.get.return_value = 1.0
         app.ash_voice_enabled = True
         app.root = Mock()
-        app._refresh_openrouter_model_options = Mock()
         app._reload_reminder_jobs = Mock(return_value=True)
         app._show_info = Mock()
         app._show_error = Mock()
         app._restart_voice_listener = Mock()
 
         with (
-            patch("main.ash_assistant.save_api_key"),
+            patch("main.ash_assistant.save_gemini_api_key"),
             patch("main.ash_assistant.save_groq_stt_key"),
             patch("main.ash_assistant.save_elevenlabs_api_key"),
             patch("main.database.set_settings") as set_settings,
@@ -74,60 +111,16 @@ class VoiceListenerLifecycleTests(unittest.TestCase):
 
         saved = set_settings.call_args.args[0]
         self.assertEqual(
-            saved["ai_provider"],
-            main.ash_assistant.AI_PROVIDER_GOOGLE_GEMINI,
-        )
-        self.assertEqual(
-            saved["openrouter_base_url"],
-            main.ash_assistant.GOOGLE_GEMINI_BASE_URL,
-        )
-        self.assertEqual(
-            saved["openrouter_model"],
+            saved["gemini_model"],
             main.ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL,
         )
+        self.assertEqual(saved["mic_sensitivity"], "1.0")
         app._restart_voice_listener.assert_not_called()
         app._show_info.assert_called_once_with("Settings saved.")
 
-    def test_ai_provider_switch_updates_provider_url_and_model_options(self) -> None:
-        app = object.__new__(main.StudyPlannerApp)
-        app.ai_provider_heading = Mock()
-        app.openrouter_base_url_entry = Mock()
-        app.openrouter_model_menu = Mock()
-        app.root = Mock()
-        app._refresh_openrouter_model_options = Mock()
-
-        app._on_ai_provider_changed(
-            main.ash_assistant.AI_PROVIDER_GOOGLE_GEMINI
-        )
-
-        app.ai_provider_heading.configure.assert_called_with(
-            text="Ash Assistant · Google Gemini"
-        )
-        app.openrouter_base_url_entry.delete.assert_called_with(0, "end")
-        app.openrouter_base_url_entry.insert.assert_called_with(
-            0, main.ash_assistant.GOOGLE_GEMINI_BASE_URL
-        )
-        app.openrouter_model_menu.configure.assert_called_with(
-            values=list(main.ash_assistant.GOOGLE_GEMINI_MODELS)
-        )
-        app.openrouter_model_menu.set.assert_called_with(
-            main.ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL
-        )
-
-        app._on_ai_provider_changed(main.ash_assistant.AI_PROVIDER_OPENROUTER)
-
-        app.openrouter_base_url_entry.insert.assert_called_with(
-            0, "https://openrouter.ai"
-        )
-        app.openrouter_model_menu.set.assert_called_with("openrouter/free")
-        app.root.after.assert_called_once_with(
-            0, app._refresh_openrouter_model_options
-        )
-
-    @patch("main.ash_assistant.stop_wake_listener")
     @patch("main.threading.Thread")
     def test_start_is_non_blocking_and_waits_for_microphone_status(
-        self, thread_factory: Mock, _stop_listener: Mock
+        self, thread_factory: Mock
     ) -> None:
         app = create_app()
         worker = Mock()
@@ -136,7 +129,6 @@ class VoiceListenerLifecycleTests(unittest.TestCase):
         app.start_voice_listener()
 
         worker.start.assert_called_once_with()
-        _stop_listener.assert_called_once_with()
         self.assertEqual(app.listener_generation, 1)
         self.assertEqual(
             app.assistant_status.configure.call_args.kwargs["text"],
@@ -151,23 +143,58 @@ class VoiceListenerLifecycleTests(unittest.TestCase):
         )
         self.assertFalse(hasattr(app, "_wake_restart_pending"))
 
-    @patch("main.ash_assistant.stop_wake_listener")
     @patch("main.threading.Thread")
-    def test_restart_does_not_join_the_previous_listener(
-        self, thread_factory: Mock, _stop_listener: Mock
+    def test_restart_waits_for_previous_listener_to_release_microphone(
+        self, thread_factory: Mock
     ) -> None:
         app = create_app()
         previous_thread = Mock()
         previous_thread.is_alive.return_value = True
         app._wake_thread = previous_thread
         app._wake_stop.set()
-        thread_factory.return_value = Mock()
 
         app.start_voice_listener()
 
-        _stop_listener.assert_called_once_with()
+        thread_factory.assert_not_called()
         previous_thread.join.assert_not_called()
-        thread_factory.return_value.start.assert_called_once_with()
+        self.assertTrue(app._wake_restart_after_stop)
+
+    @patch("main.ash_assistant.stop_wake_listener")
+    @patch("main.ash_assistant.stop_speech")
+    @patch("main.database.set_settings")
+    def test_disabling_ash_pauses_without_closing_microphone(
+        self,
+        _set_settings: Mock,
+        _stop_speech: Mock,
+        stop_listener: Mock,
+    ) -> None:
+        app = create_app()
+        app._update_ash_voice_button = Mock()
+        app._set_assistant_status = Mock()
+
+        app._toggle_ash_voice()
+
+        self.assertFalse(app.ash_enabled_flag.is_set())
+        self.assertFalse(app.ash_voice_enabled)
+        stop_listener.assert_not_called()
+        self.assertFalse(app._wake_stop.is_set())
+
+    @patch("main.threading.Thread")
+    def test_enabling_ash_resumes_existing_listener(self, thread_factory: Mock) -> None:
+        app = create_app()
+        app.ash_enabled_flag.clear()
+        app._voice_stop.set()
+        current_thread = Mock()
+        current_thread.is_alive.return_value = True
+        app._wake_thread = current_thread
+        app._set_assistant_status = Mock()
+
+        app.start_voice_listener()
+
+        self.assertTrue(app.ash_enabled_flag.is_set())
+        self.assertFalse(app._voice_stop.is_set())
+        thread_factory.assert_not_called()
+        current_thread.join.assert_not_called()
 
     @patch("main.ash_assistant.listen_for_wake_word")
     def test_worker_passes_direct_mode_and_microphone_ready_callback(
@@ -177,9 +204,11 @@ class VoiceListenerLifecycleTests(unittest.TestCase):
         stop_event = threading.Event()
 
         def finish_after_read(*args: object) -> None:
-            direct_mode_enabled = args[-2]
-            microphone_ready = args[-1]
+            direct_mode_enabled = args[-3]
+            microphone_ready = args[-2]
+            listener_enabled = args[-1]
             self.assertFalse(direct_mode_enabled())
+            self.assertTrue(listener_enabled())
             microphone_ready()
             stop_event.set()
 
@@ -265,7 +294,7 @@ class VoiceListenerLifecycleTests(unittest.TestCase):
         print_traceback.assert_not_called()
         app._on_wake_error.assert_not_called()
 
-    def test_schedule_query_uses_local_response_when_openrouter_is_unavailable(
+    def test_schedule_query_uses_local_response_when_gemini_is_unavailable(
         self,
     ) -> None:
         app = create_app()
@@ -277,10 +306,10 @@ class VoiceListenerLifecycleTests(unittest.TestCase):
         local_response = "আজকের রুটিনের সারাংশ।"
 
         with (
-            patch("main.ash_assistant.get_api_key", return_value="saved-key"),
+            patch("main.ash_assistant.get_gemini_api_key", return_value="saved-key"),
             patch(
-                "main.ash_assistant.ask_openrouter",
-                side_effect=main.ash_assistant.OpenRouterUnavailableError(
+                "main.ash_assistant.ask_gemini",
+                side_effect=main.ash_assistant.GeminiUnavailableError(
                     "models unavailable"
                 ),
             ),
@@ -308,9 +337,176 @@ class VoiceListenerLifecycleTests(unittest.TestCase):
         app._show_assistant_card.assert_called_once_with(
             local_response,
             heard_text="আজকের রুটিন কী?",
+            diagnostic=None,
         )
         speak.assert_called_once_with(local_response, app._voice_stop)
+
+    def test_gemini_failure_diagnostic_is_shown_with_fallback_answer(self) -> None:
+        app = create_app()
+        app._run_on_ui_thread = Mock(side_effect=lambda callback: callback())
+        app._show_assistant_card = Mock()
+        app._set_assistant_status = Mock()
+        app._restore_assistant_status = Mock()
+
+        def classify(
+            _question: str,
+            _api_key: str,
+            _model: str,
+            on_gemini_error: Callable[[str], None],
+        ) -> dict[str, str]:
+            on_gemini_error("HTTP 429 QUOTA_EXCEEDED: quota limit")
+            return {
+                "action": "QUERY_SCHEDULE",
+                "response": "স্থানীয় সময়সূচির উত্তর।",
+            }
+
+        with (
+            patch("main.ash_assistant.get_gemini_api_key", return_value="saved-key"),
+            patch("main.ash_assistant.classify_voice_command", side_effect=classify),
+            patch("main.ash_assistant.speak_reply"),
+        ):
+            app._answer_voice_question(
+                "আজকের schedule বলো",
+                generation=app.listener_generation,
+                listener_stop=app._wake_stop,
+                voice_stop=app._voice_stop,
+                busy_event=app._assistant_busy,
+            )
+
+        self.assertEqual(
+            app._show_assistant_card.call_args.kwargs["diagnostic"],
+            "HTTP 429 QUOTA_EXCEEDED: quota limit",
+        )
+
+    def test_completion_command_skips_gemini_key_lookup(self) -> None:
+        app = create_app()
+        app._run_on_ui_thread = Mock(side_effect=lambda callback: callback())
+        app._show_assistant_card = Mock()
+        app._set_assistant_status = Mock()
+        app._restore_assistant_status = Mock()
+        app._execute_voice_schedule_action = Mock(
+            return_value="দারুণ! কাজটি কমপ্লিট হিসেবে মার্ক করে দিয়েছি।"
+        )
+        intent = {"action": "MARK_COMPLETE", "task_id": 1}
+
+        with (
+            patch(
+                "main.ash_assistant.get_gemini_api_key",
+                side_effect=AssertionError("completion should not require Gemini"),
+            ) as get_key,
+            patch(
+                "main.ash_assistant.classify_voice_command",
+                return_value=intent,
+            ) as classify,
+            patch("main.ash_assistant.speak_reply") as speak,
+        ):
+            app._answer_voice_question(
+                "আজকের Math Practice কমপ্লিট হয়েছে",
+                generation=app.listener_generation,
+                listener_stop=app._wake_stop,
+                voice_stop=app._voice_stop,
+                busy_event=app._assistant_busy,
+            )
+
+        get_key.assert_not_called()
+        self.assertEqual(classify.call_args.args[1], "")
+        app._execute_voice_schedule_action.assert_called_once_with(
+            intent,
+            "আজকের Math Practice কমপ্লিট হয়েছে",
+        )
+        speak.assert_called_once_with(
+            "দারুণ! কাজটি কমপ্লিট হিসেবে মার্ক করে দিয়েছি।",
+            app._voice_stop,
+        )
+
+    def test_assistant_error_uses_female_voice_pipeline(self) -> None:
+        app = create_app()
+        app._run_on_ui_thread = Mock(side_effect=lambda callback: callback())
+        app._show_assistant_card = Mock()
+        app._set_assistant_status = Mock()
+        app._restore_assistant_status = Mock()
+
+        with (
+            patch("main.ash_assistant.speak_reply") as speak_reply,
+            patch("main.ash_assistant.speak_offline") as speak_offline,
+        ):
+            app._assistant_failed(
+                "Gemini is unavailable.",
+                speak_fallback=True,
+                generation=0,
+                listener_stop=app._wake_stop,
+                voice_stop=app._voice_stop,
+                busy_event=app._assistant_busy,
+            )
+
+        speak_reply.assert_called_once_with(
+            "Ash could not reach Google Gemini. Please check your "
+            "Gemini API key or internet connection.",
+            app._voice_stop,
+        )
+        speak_offline.assert_not_called()
         app._restore_assistant_status.assert_called_once_with()
+
+
+class TaskCheckinFlowTests(unittest.TestCase):
+    def _app(self) -> main.StudyPlannerApp:
+        app = object.__new__(main.StudyPlannerApp)
+        app._voice_mic_lock = threading.Lock()
+        app._task_checkin_stop = threading.Event()
+        app._run_on_ui_thread = Mock(side_effect=lambda callback: callback())
+        app._finish_task_checkin_flow = Mock()
+        return app
+
+    def test_yes_response_marks_the_task_complete(self) -> None:
+        app = self._app()
+        with (
+            patch("main.ash_assistant.speak_reply"),
+            patch(
+                "main.ash_assistant.listen_for_task_checkin",
+                return_value="হ্যাঁ, হয়ে গেছে",
+            ),
+            patch("main.database.set_task_status") as set_status,
+        ):
+            app._run_task_checkin_flow(12, 34, "Study chapter")
+
+        set_status.assert_called_once_with(34, "Done")
+        app._finish_task_checkin_flow.assert_called_once()
+        self.assertEqual(app._finish_task_checkin_flow.call_args.args[0], "done")
+
+    def test_no_response_extends_schedule_by_recognized_duration(self) -> None:
+        app = self._app()
+        with (
+            patch("main.ash_assistant.speak_reply") as speak,
+            patch(
+                "main.ash_assistant.listen_for_task_checkin",
+                side_effect=["না", "আরও ৩০ মিনিট লাগবে"],
+            ),
+            patch(
+                "main.database.extend_task_schedule",
+                return_value=("2026-12-01T10:00", "2026-12-01T10:30"),
+            ) as extend,
+        ):
+            app._run_task_checkin_flow(12, 34, "Study chapter")
+
+        extend.assert_called_once_with(12, 30)
+        self.assertEqual(speak.call_count, 3)
+        self.assertEqual(app._finish_task_checkin_flow.call_args.args[0], "extended")
+
+    def test_no_voice_response_leaves_task_pending_and_requests_manual_action(
+        self,
+    ) -> None:
+        app = self._app()
+        with (
+            patch("main.ash_assistant.speak_reply"),
+            patch("main.ash_assistant.listen_for_task_checkin", return_value=""),
+            patch("main.database.set_task_status") as set_status,
+            patch("main.database.extend_task_schedule") as extend,
+        ):
+            app._run_task_checkin_flow(12, 34, "Study chapter")
+
+        set_status.assert_not_called()
+        extend.assert_not_called()
+        self.assertEqual(app._finish_task_checkin_flow.call_args.args[0], "timeout")
 
 
 if __name__ == "__main__":

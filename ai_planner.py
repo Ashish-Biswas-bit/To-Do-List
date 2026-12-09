@@ -1,10 +1,9 @@
-"""Conflict-aware daily study planning with optional OpenAI-compatible API support."""
+"""Conflict-aware daily study planning with Google Gemini support."""
 
 from __future__ import annotations
 
 import json
 import logging
-import os
 import sqlite3
 from datetime import date, datetime, time, timedelta
 from typing import Any
@@ -16,68 +15,24 @@ import database
 
 LOGGER = logging.getLogger(__name__)
 PRIORITY_WEIGHTS = {"High": 3, "Medium": 2, "Low": 1}
-DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
-DEFAULT_OPENAI_MODEL = "gpt-4o-mini"
 
 
-def _ai_settings() -> tuple[str, str, str]:
+def _ai_settings() -> tuple[str, str]:
     try:
         settings = database.get_settings()
     except sqlite3.Error as exc:
-        LOGGER.warning(
-            "Could not read saved AI settings; checking environment variables: %s",
-            exc,
-        )
-        settings = {}
+        raise RuntimeError("Could not read saved Gemini settings.") from exc
 
     try:
-        api_key = ash_assistant.get_api_key().strip()
+        api_key = ash_assistant.get_gemini_api_key().strip()
     except RuntimeError as exc:
-        LOGGER.warning(
-            "Could not read the OpenRouter key from secure storage; "
-            "checking OPENAI_API_KEY: %s",
-            exc,
-        )
+        LOGGER.warning("Could not read the Gemini key; trying backup providers: %s", exc)
         api_key = ""
-    api_key = api_key or os.getenv("OPENAI_API_KEY", "").strip()
-    if not api_key:
-        raise RuntimeError(
-            "AI API key is not set in Settings or OPENAI_API_KEY."
-        )
 
-    base_url = (
-        settings.get("openrouter_base_url", "").strip()
-        or os.getenv("OPENAI_BASE_URL", "").strip()
-        or DEFAULT_OPENAI_BASE_URL
-    ).rstrip("/")
-    if (
-        ash_assistant.is_openrouter_endpoint(base_url)
-        or ash_assistant.is_google_gemini_endpoint(base_url)
-    ):
-        base_url = ash_assistant.normalize_api_base_url(base_url)
-    is_google_gemini = ash_assistant.is_google_gemini_endpoint(base_url)
-    if not is_google_gemini and not base_url.endswith("/chat/completions"):
-        base_url = f"{base_url}/chat/completions"
-    is_openrouter = ash_assistant.is_openrouter_endpoint(base_url)
-    is_google_gemini = ash_assistant.is_google_gemini_endpoint(base_url)
-    default_model = (
-        ash_assistant.DEFAULT_OPENROUTER_MODEL
-        if is_openrouter
-        else ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL
-        if is_google_gemini
-        else DEFAULT_OPENAI_MODEL
-    )
-    model = (
-        settings.get("openrouter_model", "").strip()
-        or os.getenv("OPENAI_MODEL", "").strip()
-        or default_model
-    )
-    if is_google_gemini and (
-        model == ash_assistant.DEFAULT_OPENROUTER_MODEL
-        or model.endswith(":free")
-    ):
-        model = default_model
-    return base_url, api_key, model
+    model = str(
+        settings.get("gemini_model", ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL)
+    ).strip()
+    return api_key, model or ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL
 
 
 def _parse_clock(value: str) -> time:
@@ -87,6 +42,13 @@ def _parse_clock(value: str) -> time:
         raise ValueError("Study hours must use 24-hour HH:MM format.") from exc
     if parsed.second or parsed.microsecond:
         raise ValueError("Use HH:MM time without seconds.")
+    return parsed
+
+
+def _planner_local_datetime(value: str) -> datetime:
+    parsed = datetime.fromisoformat(value)
+    if parsed.tzinfo is not None:
+        return parsed.astimezone(ash_assistant.TIMEZONE).replace(tzinfo=None)
     return parsed
 
 
@@ -125,7 +87,7 @@ def _ai_order(
     free_windows: list[tuple[datetime, datetime]],
     class_blocks: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    endpoint, api_key, model = _ai_settings()
+    api_key, model = _ai_settings()
     data = [
         {
             key: task.get(key)
@@ -158,151 +120,20 @@ def _ai_order(
         f"free windows: {json.dumps(windows)}; tasks: {json.dumps(data)}"
     )
     by_id = {int(task["id"]): task for task in tasks}
-    is_google_gemini = ash_assistant.is_google_gemini_endpoint(endpoint)
-    is_openrouter = ash_assistant.is_openrouter_endpoint(endpoint)
-    if is_openrouter:
-        models = ash_assistant.get_openrouter_model_chain(
-            model,
-            endpoint,
-            api_key,
-        )
-    elif is_google_gemini:
-        models = ash_assistant.get_google_gemini_model_chain(model)
-    else:
-        models = [model]
-    headers = {"Authorization": f"Bearer {api_key}"}
-    if is_openrouter:
-        headers.update(
-            {
-                "HTTP-Referer": "http://localhost",
-                "X-Title": "StudyFlow Planner",
-            }
-        )
-    elif is_google_gemini:
-        headers = {
-            "Content-Type": "application/json",
-            "x-goog-api-key": api_key,
-        }
-    else:
-        headers["Content-Type"] = "application/json"
-    last_issue = "No model returned a valid task order."
-    model_index = 0
-    all_models_not_found = is_google_gemini
-    live_models_added = False
-    while model_index < len(models):
-        model_name = models[model_index]
-        model_index += 1
-        if is_google_gemini:
-            request_url = ash_assistant.google_gemini_generate_content_url(
-                endpoint, model_name
-            )
-            request_payload = {
-                "systemInstruction": {
-                    "parts": [
-                        {
-                            "text": (
-                                "Return only a valid JSON object with task_ids as "
-                                "an ordered array of the supplied task IDs. Never "
-                                "invent IDs."
-                            )
-                        }
-                    ]
-                },
-                "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-                "generationConfig": {
-                    "temperature": 0.2,
-                    "maxOutputTokens": 800,
-                    "responseMimeType": "application/json",
-                },
-            }
-        else:
-            request_url = endpoint
-            request_payload = {
-                "model": model_name,
-                "messages": [{"role": "user", "content": prompt}],
-                "temperature": 0.2,
-                "max_tokens": 800,
-                "response_format": {"type": "json_object"},
-            }
-            if is_openrouter:
-                request_payload["reasoning"] = {"effort": "none"}
-        try:
-            response = requests.post(
-                request_url,
-                headers=headers,
-                json=request_payload,
-                timeout=(4, 10) if is_google_gemini else (4, 12),
-            )
-        except requests.RequestException as exc:
-            last_issue = f"{type(exc).__name__}: {exc}"
-            LOGGER.warning("AI schedule request failed: %s", last_issue)
-            break
-        if response.status_code >= 400:
-            response_body = getattr(response, "text", "")
-            if not isinstance(response_body, str):
-                response_body = ""
-            response_body = response_body[:300]
-            last_issue = (
-                f"HTTP {response.status_code} {response.reason or 'error'} "
-                f"from {model_name}"
-            )
-            if is_google_gemini:
-                LOGGER.warning(
-                    "Google Gemini schedule model fallback: %s; response: %s",
-                    last_issue,
-                    response_body,
-                )
-                if response.status_code in {408, 429, 500, 502, 503, 504}:
-                    all_models_not_found = False
-                    break
-            if response.status_code in {400, 404, 408, 429, 500, 502, 503, 504}:
-                if response.status_code != 404:
-                    all_models_not_found = False
-                if (
-                    is_google_gemini
-                    and response.status_code == 404
-                    and model_index == len(models)
-                    and all_models_not_found
-                    and not live_models_added
-                ):
-                    live_models = [
-                        live_model
-                        for live_model in ash_assistant.get_live_google_gemini_models(
-                            api_key
-                        )
-                        if live_model not in models
-                    ][:3]
-                    models.extend(live_models)
-                    live_models_added = True
-                continue
-            response.raise_for_status()
-        all_models_not_found = False
-        try:
-            payload = response.json()
-            if is_google_gemini:
-                content = ash_assistant.extract_google_gemini_text(payload)
-            else:
-                choices = payload.get("choices", []) if isinstance(payload, dict) else []
-                message = choices[0].get("message", {}) if choices else {}
-                content = message.get("content") if isinstance(message, dict) else None
-        except (AttributeError, IndexError, TypeError, ValueError):
-            content = None
-        if not isinstance(content, str) or not content.strip():
-            last_issue = f"{model_name} returned an empty response."
-            LOGGER.warning("AI schedule model fallback: %s", last_issue)
-            continue
-        try:
-            parsed = json.loads(content)
-        except json.JSONDecodeError:
-            last_issue = f"{model_name} returned invalid JSON."
-            LOGGER.warning("AI schedule model fallback: %s", last_issue)
-            continue
-        identifiers = parsed.get("task_ids") if isinstance(parsed, dict) else None
+    models = ash_assistant.get_google_gemini_model_chain(model) if api_key else []
+    headers = {
+        "Content-Type": "application/json",
+        "x-goog-api-key": api_key,
+    }
+    system_prompt = (
+        "Return only a valid JSON object with task_ids as an ordered array of "
+        "the supplied task IDs. Never invent IDs."
+    )
+
+    def ordered_from_ids(identifiers: object) -> list[dict[str, Any]] | None:
         if not isinstance(identifiers, list):
-            last_issue = f"{model_name} returned no task_ids list."
-            LOGGER.warning("AI schedule model fallback: %s", last_issue)
-            continue
-        ordered = []
+            return None
+        ordered: list[dict[str, Any]] = []
         seen: set[int] = set()
         for identifier in identifiers:
             if (
@@ -318,6 +149,125 @@ def _ai_order(
             if int(task["id"]) not in seen
         )
         return ordered
+
+    last_issue = "No model returned a valid task order."
+    for model_name in models:
+        request_url = ash_assistant.google_gemini_generate_content_url(model_name)
+        request_payload = {
+            "systemInstruction": {
+                "parts": [
+                    {
+                        "text": system_prompt
+                    }
+                ]
+            },
+            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+            "generationConfig": {
+                "temperature": 0.2,
+                "maxOutputTokens": 800,
+                "thinkingConfig": {"thinkingBudget": 0},
+                "responseMimeType": "application/json",
+            },
+        }
+        try:
+            response = requests.post(
+                request_url,
+                params={"key": api_key.strip()},
+                headers=headers,
+                json=request_payload,
+                timeout=(6, 25),
+            )
+            response_body = getattr(response, "text", "")
+            if (
+                response.status_code == 400
+                and "thinking" in str(response_body).casefold()
+            ):
+                retry_payload = {
+                    **request_payload,
+                    "generationConfig": {
+                        key: value
+                        for key, value in request_payload["generationConfig"].items()
+                        if key != "thinkingConfig"
+                    },
+                }
+                LOGGER.info(
+                    "Gemini schedule model %s rejected thinkingConfig; retrying without it.",
+                    model_name,
+                )
+                response = requests.post(
+                    request_url,
+                    params={"key": api_key.strip()},
+                    headers=headers,
+                    json=retry_payload,
+                    timeout=(6, 25),
+                )
+        except requests.RequestException as exc:
+            last_issue = (
+                f"{type(exc).__name__}: "
+                f"{ash_assistant._redact_api_key(str(exc), api_key.strip())}"
+            )
+            LOGGER.warning("AI schedule request failed: %s", last_issue)
+            break
+        if response.status_code >= 400:
+            last_issue = ash_assistant._google_gemini_error_detail(
+                response, model_name
+            )
+            LOGGER.warning("Google Gemini schedule model fallback: %s", last_issue)
+            if response.status_code in {401, 403}:
+                break
+            if response.status_code in {408, 429, 500, 502, 503, 504}:
+                break
+            if response.status_code in {400, 404, 408, 429, 500, 502, 503, 504}:
+                continue
+            response.raise_for_status()
+        try:
+            payload = response.json()
+            content = ash_assistant.extract_google_gemini_text(payload)
+        except (AttributeError, IndexError, TypeError, ValueError):
+            content = None
+        if not isinstance(content, str) or not content.strip():
+            last_issue = f"{model_name} returned an empty response."
+            LOGGER.warning("AI schedule model fallback: %s", last_issue)
+            continue
+        try:
+            parsed = json.loads(content)
+        except json.JSONDecodeError:
+            last_issue = f"{model_name} returned invalid JSON."
+            LOGGER.warning("AI schedule model fallback: %s", last_issue)
+            continue
+        identifiers = parsed.get("task_ids") if isinstance(parsed, dict) else None
+        ordered = ordered_from_ids(identifiers)
+        if ordered is None:
+            last_issue = f"{model_name} returned no task_ids list."
+            LOGGER.warning("AI schedule model fallback: %s", last_issue)
+            continue
+        return ordered
+
+    try:
+        groq_api_key = ash_assistant.get_groq_stt_key().strip()
+    except RuntimeError as exc:
+        LOGGER.warning("Could not read the saved Groq key: %s", exc)
+        groq_api_key = ""
+    if groq_api_key:
+        try:
+            groq_content = ash_assistant.ask_groq_chat(
+                prompt,
+                groq_api_key,
+                system_prompt,
+                structured_output=True,
+            )
+            parsed = json.loads(groq_content)
+            identifiers = parsed.get("task_ids") if isinstance(parsed, dict) else None
+            ordered = ordered_from_ids(identifiers)
+            if ordered is not None:
+                LOGGER.info("AI schedule ordering used Groq backup.")
+                return ordered
+            last_issue = "Groq returned no task_ids list."
+        except json.JSONDecodeError:
+            last_issue = "Groq returned invalid task-order JSON."
+        except (ash_assistant.GroqUnavailableError, requests.RequestException) as exc:
+            last_issue = str(exc)
+        LOGGER.warning("Groq schedule fallback failed: %s", last_issue)
     raise RuntimeError(f"No available AI model could order tasks. {last_issue}")
 
 
@@ -340,15 +290,26 @@ def generate_schedule(
     task_list = tasks if tasks is not None else database.get_tasks(include_done=False)
     task_list = [task for task in task_list if task.get("status") != "Done"]
     blocks = class_blocks if class_blocks is not None else database.get_class_blocks(day)
-    busy = sorted(
-        (
-            max(window_start, datetime.fromisoformat(item["start_time"])),
-            min(window_end, datetime.fromisoformat(item["end_time"])),
+    planner_blocks: list[dict[str, Any]] = []
+    busy: list[tuple[datetime, datetime]] = []
+    for item in blocks:
+        block_start = _planner_local_datetime(item["start_time"])
+        block_end = _planner_local_datetime(item["end_time"])
+        planner_blocks.append(
+            {
+                **item,
+                "start_time": block_start.isoformat(timespec="minutes"),
+                "end_time": block_end.isoformat(timespec="minutes"),
+            }
         )
-        for item in blocks
-        if datetime.fromisoformat(item["start_time"]) < window_end
-        and datetime.fromisoformat(item["end_time"]) > window_start
-    )
+        if block_start < window_end and block_end > window_start:
+            busy.append(
+                (
+                    max(window_start, block_start),
+                    min(window_end, block_end),
+                )
+            )
+    busy.sort()
     free: list[tuple[datetime, datetime]] = []
     cursor = window_start
     for busy_start, busy_end in busy:
@@ -360,7 +321,7 @@ def generate_schedule(
 
     if use_ai and task_list:
         try:
-            ordered = _ai_order(task_list, day, free, blocks)
+            ordered = _ai_order(task_list, day, free, planner_blocks)
         except Exception as exc:
             LOGGER.warning("AI schedule unavailable; using offline ordering: %s", exc)
             ordered = _offline_order(task_list)
