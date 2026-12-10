@@ -12,7 +12,8 @@ NAV_ITEMS = (
     ("⌂", "Dashboard"),
     ("✎", "Add/Edit Schedule"),
     ("✓", "All Tasks"),
-    ("✦", "AI Study Schedule"),
+    ("✦", "AI Smart Planner"),
+    ("◷", "Daily History"),
     ("⚙", "Settings"),
 )
 WEEKDAY_COLORS = {
@@ -26,6 +27,14 @@ WEEKDAY_COLORS = {
 }
 
 CATEGORY_COLORS = {
+    "Class / Academic": ("#e5f0ff", "#223f61", "#4d83c5"),
+    "Study / Reading": ("#e6f4ed", "#214d37", "#39936b"),
+    "Work / Project": ("#e8e7ff", "#302d5e", "#6c63c7"),
+    "Assignment / Deadline": ("#fff7e6", "#4d3816", "#F59E0B"),
+    "Gaming / Entertainment": ("#f3e8ff", "#42245e", "#9333EA"),
+    "Outing / Hangout": ("#ffedd5", "#5a3718", "#EA580C"),
+    "Fitness / Health": ("#dcfce7", "#20452d", "#16A34A"),
+    "Personal / Daily Habit": ("#fce7f3", "#5b2946", "#c1558f"),
     "Assignment": ("#fff7e6", "#4d3816", "#F59E0B"),
     "Class Test (CT)": ("#ffe7e7", "#512b30", "#d34c56"),
     "Exam": ("#ffe7e7", "#512b30", "#d34c56"),
@@ -77,7 +86,7 @@ class Sidebar(ctk.CTkFrame):
         ).pack(anchor="w")
         ctk.CTkLabel(
             brand_text,
-            text="Academic planner",
+            text="Life & Routine Planner",
             text_color=("gray45", "gray65"),
             font=ctk.CTkFont(size=10),
             anchor="w",

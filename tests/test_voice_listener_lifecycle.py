@@ -1,6 +1,5 @@
 import threading
 import unittest
-from collections.abc import Callable
 from unittest.mock import Mock, patch
 
 import main
@@ -307,6 +306,10 @@ class VoiceListenerLifecycleTests(unittest.TestCase):
 
         with (
             patch("main.ash_assistant.get_gemini_api_key", return_value="saved-key"),
+            patch("main.database.get_tasks", return_value=[]),
+            patch("main.database.get_all_task_history", return_value=[]),
+            patch("main.database.get_weekly_classes", return_value=[]),
+            patch("main.database.get_schedules", return_value=[]),
             patch(
                 "main.ash_assistant.ask_gemini",
                 side_effect=main.ash_assistant.GeminiUnavailableError(
@@ -337,11 +340,10 @@ class VoiceListenerLifecycleTests(unittest.TestCase):
         app._show_assistant_card.assert_called_once_with(
             local_response,
             heard_text="আজকের রুটিন কী?",
-            diagnostic=None,
         )
         speak.assert_called_once_with(local_response, app._voice_stop)
 
-    def test_gemini_failure_diagnostic_is_shown_with_fallback_answer(self) -> None:
+    def test_gemini_failure_diagnostic_is_not_passed_to_the_assistant_card(self) -> None:
         app = create_app()
         app._run_on_ui_thread = Mock(side_effect=lambda callback: callback())
         app._show_assistant_card = Mock()
@@ -352,9 +354,7 @@ class VoiceListenerLifecycleTests(unittest.TestCase):
             _question: str,
             _api_key: str,
             _model: str,
-            on_gemini_error: Callable[[str], None],
         ) -> dict[str, str]:
-            on_gemini_error("HTTP 429 QUOTA_EXCEEDED: quota limit")
             return {
                 "action": "QUERY_SCHEDULE",
                 "response": "স্থানীয় সময়সূচির উত্তর।",
@@ -373,10 +373,7 @@ class VoiceListenerLifecycleTests(unittest.TestCase):
                 busy_event=app._assistant_busy,
             )
 
-        self.assertEqual(
-            app._show_assistant_card.call_args.kwargs["diagnostic"],
-            "HTTP 429 QUOTA_EXCEEDED: quota limit",
-        )
+        self.assertNotIn("diagnostic", app._show_assistant_card.call_args.kwargs)
 
     def test_completion_command_skips_gemini_key_lookup(self) -> None:
         app = create_app()
@@ -473,24 +470,23 @@ class TaskCheckinFlowTests(unittest.TestCase):
         app._finish_task_checkin_flow.assert_called_once()
         self.assertEqual(app._finish_task_checkin_flow.call_args.args[0], "done")
 
-    def test_no_response_extends_schedule_by_recognized_duration(self) -> None:
+    def test_no_response_marks_schedule_incomplete_and_leaves_task_pending(self) -> None:
         app = self._app()
         with (
             patch("main.ash_assistant.speak_reply") as speak,
             patch(
                 "main.ash_assistant.listen_for_task_checkin",
-                side_effect=["না", "আরও ৩০ মিনিট লাগবে"],
+                return_value="না",
             ),
-            patch(
-                "main.database.extend_task_schedule",
-                return_value=("2026-12-01T10:00", "2026-12-01T10:30"),
-            ) as extend,
+            patch("main.database.set_schedule_checkin_status") as set_status,
+            patch("main.database.set_task_status") as task_status,
         ):
             app._run_task_checkin_flow(12, 34, "Study chapter")
 
-        extend.assert_called_once_with(12, 30)
-        self.assertEqual(speak.call_count, 3)
-        self.assertEqual(app._finish_task_checkin_flow.call_args.args[0], "extended")
+        set_status.assert_called_once_with(12, "incomplete")
+        task_status.assert_not_called()
+        self.assertEqual(speak.call_count, 2)
+        self.assertEqual(app._finish_task_checkin_flow.call_args.args[0], "incomplete")
 
     def test_no_voice_response_leaves_task_pending_and_requests_manual_action(
         self,
@@ -507,6 +503,25 @@ class TaskCheckinFlowTests(unittest.TestCase):
         set_status.assert_not_called()
         extend.assert_not_called()
         self.assertEqual(app._finish_task_checkin_flow.call_args.args[0], "timeout")
+
+    def test_manual_unable_to_finish_marks_only_the_schedule_incomplete(self) -> None:
+        app = self._app()
+        app._task_checkin_schedule_id = 12
+        app._task_checkin_task_id = 34
+        app.refresh_all = Mock()
+        app._set_task_checkin_status = Mock()
+        app._finish_task_checkin = Mock()
+
+        with (
+            patch("main.database.set_schedule_checkin_status") as set_status,
+            patch("main.database.set_task_status") as set_task_status,
+        ):
+            app._resolve_task_checkin("incomplete")
+
+        set_status.assert_called_once_with(12, "incomplete")
+        set_task_status.assert_not_called()
+        app.refresh_all.assert_called_once_with()
+        app._finish_task_checkin.assert_called_once_with()
 
 
 if __name__ == "__main__":

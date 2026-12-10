@@ -8,8 +8,10 @@ import io
 import json
 import logging
 import re
+import struct
 import tempfile
 import threading
+import time as time_module
 import unicodedata
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -57,6 +59,9 @@ _ASSISTANT_MUSIC_ACTIVE = False
 _ASSISTANT_CHANNEL: Any | None = None
 _MIC_SENSITIVITY_LOCK = threading.Lock()
 _MIC_SENSITIVITY = 1.0
+_VOICE_CAPTURE_LOCK = threading.Lock()
+_VOICE_SPEECH_ACTIVE = threading.Event()
+_VOICE_CAPTURE_BLOCKED_UNTIL = 0.0
 _MICROPHONE_SESSION_LOCK = threading.Lock()
 _ACTIVE_WAKE_STREAM_LOCK = threading.Lock()
 _ACTIVE_WAKE_STREAM: Any | None = None
@@ -281,29 +286,30 @@ def build_schedule_context(
         intervals: list[tuple[str, str]],
         not_before: time | None = None,
     ) -> str:
-        workday_start = datetime.strptime("08:00", "%H:%M").time()
-        workday_end = datetime.strptime("22:00", "%H:%M").time()
-        cursor = max(workday_start, not_before or workday_start)
-        if cursor >= workday_end:
-            return "No remaining free time during the active day."
+        day_start = time(0, 0)
+        day_end = time(23, 59)
+        cursor = max(day_start, not_before or day_start)
+        if cursor >= day_end:
+            return "No remaining free time today."
         if not intervals:
-            return "No classes or study blocks are scheduled during the active day."
+            return "No classes or study blocks are scheduled today."
         free_slots: list[str] = []
-        parsed_intervals = sorted(
-            (
-                datetime.strptime(start, "%H:%M").time(),
-                datetime.strptime(end, "%H:%M").time(),
-            )
-            for start, end in intervals
-        )
+        parsed_intervals: list[tuple[time, time]] = []
+        for start, end in intervals:
+            busy_start = datetime.strptime(start, "%H:%M").time()
+            busy_end = datetime.strptime(end, "%H:%M").time()
+            if busy_end < busy_start:
+                busy_end = day_end
+            parsed_intervals.append((busy_start, busy_end))
+        parsed_intervals.sort()
         for busy_start, busy_end in parsed_intervals:
-            busy_start = max(workday_start, busy_start)
-            busy_end = min(workday_end, busy_end)
+            busy_start = max(day_start, busy_start)
+            busy_end = min(day_end, busy_end)
             if busy_start > cursor:
                 free_slots.append(f"{cursor:%H:%M}–{busy_start:%H:%M}")
             cursor = max(cursor, busy_end)
-        if cursor < workday_end:
-            free_slots.append(f"{cursor:%H:%M}–{workday_end:%H:%M}")
+        if cursor < day_end:
+            free_slots.append(f"{cursor:%H:%M}–{day_end:%H:%M}")
         return ", ".join(free_slots) or "No clear free slot."
 
     routine_lines: list[str] = []
@@ -320,7 +326,7 @@ def build_schedule_context(
         )
         intervals = [
             (
-                ("08:00", "22:00")
+                ("00:00", "23:59")
                 if item.get("all_day")
                 else (item["start_time"], item["end_time"])
             )
@@ -332,7 +338,10 @@ def build_schedule_context(
 
     all_tasks = database.get_tasks(include_done=True)
     active_tasks = [
-        task for task in all_tasks if task.get("status") != "Done"
+        task
+        for task in all_tasks
+        if str(task.get("status") or "").casefold()
+        not in {"done", "completed", "incomplete"}
     ]
     completed_today = sorted(
         (
@@ -422,7 +431,7 @@ def build_schedule_context(
         for item in database.get_classes_for_day(day):
             daily_busy[day].append(
                 (
-                    ("08:00", "22:00")
+                    ("00:00", "23:59")
                     if item.get("all_day")
                     else (item["start_time"], item["end_time"])
                 )
@@ -506,7 +515,9 @@ def build_schedule_context(
         f"Tasks completed today:\n"
         f"{chr(10).join(completed_today_lines) or 'None.'}\n"
         f"Upcoming study blocks and dated events in the next 7 days:\n"
-        f"{chr(10).join(line for _, line in schedule_lines) or 'None.'}"
+        f"{chr(10).join(line for _, line in schedule_lines) or 'None.'}\n"
+        f"Complete searchable SQLite records (all dates and statuses):\n"
+        f"{_all_database_records_context()}"
     )
     if target_date is None:
         return context
@@ -519,63 +530,50 @@ def _build_target_date_context(target_day: date) -> str:
         f"REQUESTED TARGET DATE: {date_label} ({target_day.isoformat()})",
         f"Exact database records for {target_day.isoformat()} only:",
     ]
-
-    for item in database.get_classes_for_day(target_day):
-        time_label = (
-            "All day"
-            if item.get("all_day")
-            else f"{item['start_time']}–{item['end_time']}"
-        )
+    for item in database.get_daily_history(target_day):
+        if item.get("start_time") and item.get("end_time"):
+            start = str(item["start_time"])
+            end = str(item["end_time"])
+            time_label = (
+                f"{start[11:16] if 'T' in start else start}–"
+                f"{end[11:16] if 'T' in end else end}"
+            )
+        else:
+            time_label = "Deadline / flexible time"
         details = [
-            f"{item.get('event_type', 'class')}: {time_label}",
-            item.get("course") or "Untitled class",
+            f"{item.get('category', 'Task')}: {time_label}",
+            str(item.get("title") or "Untitled item"),
+            f"status {item.get('status', 'pending')}",
         ]
+        if item.get("course"):
+            details.append(f"course {item['course']}")
+        if item.get("priority"):
+            details.append(f"priority {item['priority']}")
         if item.get("teacher"):
             details.append(f"teacher {item['teacher']}")
         if item.get("location"):
             details.append(f"location {item['location']}")
-        details.append("Fixed" if item.get("is_fixed_class") else "Custom")
-        lines.append(" | ".join(details))
-
-    for item in database.get_schedules(target_day):
-        if item.get("class_id") is not None:
-            continue
-        start = datetime.fromisoformat(item["start_time"])
-        end = datetime.fromisoformat(item["end_time"])
-        details = [
-            f"Scheduled {item.get('event_type') or 'task'}: "
-            f"{start:%H:%M}–{end:%H:%M}",
-            item.get("title") or "Untitled task",
-        ]
-        if item.get("deadline"):
-            details.append(f"due {item['deadline']}")
-        if item.get("priority"):
-            details.append(f"priority {item['priority']}")
-        if item.get("status"):
-            details.append(f"status {item['status']}")
-        if item.get("task_course"):
-            details.append(f"course {item['task_course']}")
-        if item.get("task_teacher"):
-            details.append(f"teacher {item['task_teacher']}")
-        lines.append(" | ".join(details))
-
-    for task in database.get_tasks(include_done=False, on_date=target_day):
-        details = [
-            f"Due task: {task['title']}",
-            f"category {task['category']}",
-            f"due {task['deadline']}",
-            f"priority {task['priority']}",
-            f"status {task['status']}",
-        ]
-        if task.get("course"):
-            details.append(f"course {task['course']}")
-        if task.get("teacher"):
-            details.append(f"teacher {task['teacher']}")
+        if item.get("is_fixed_class"):
+            details.append("Fixed class")
         lines.append(" | ".join(details))
 
     if len(lines) == 2:
         lines.append("No classes, scheduled tasks, or assignments are recorded.")
     return "\n".join(lines)
+
+
+def _all_database_records_context() -> str:
+    return json.dumps(
+        {
+            "tasks": database.get_tasks(include_done=True),
+            "task_history": database.get_all_task_history(),
+            "weekly_classes": database.get_weekly_classes(enabled_only=False),
+            "dated_schedules": database.get_schedules(include_done=True),
+        },
+        ensure_ascii=False,
+        default=str,
+        separators=(",", ":"),
+    )
 
 
 def get_google_gemini_model_chain(selected_model: str) -> list[str]:
@@ -585,8 +583,8 @@ def get_google_gemini_model_chain(selected_model: str) -> list[str]:
     return list(
         dict.fromkeys(
             (
-                *GOOGLE_GEMINI_MODELS,
                 selected_model.strip() or DEFAULT_GOOGLE_GEMINI_MODEL,
+                *GOOGLE_GEMINI_MODELS,
             )
         )
     )
@@ -699,7 +697,6 @@ def extract_google_gemini_text(payload: object) -> str:
 def clean_bangla_response(text: str) -> str:
     cleaned = re.sub(r"\*\*|__|[*#`]", " ", text)
     has_bangla = re.search(r"[\u0980-\u09ff]", cleaned) is not None
-    cleaned = cleaned.replace("ফর্কা", "ফাঁকা")
     cleaned = re.sub(r"बीच\s+में", "মাঝখানে", cleaned)
     cleaned = re.sub(r"[\u0900-\u0963\u0965-\u097f]+", " ", cleaned)
     cleaned = re.sub(r"০([১-৯])", r"\1", cleaned)
@@ -796,7 +793,7 @@ def _ask_google_gemini(
                 params={"key": api_key.strip()},
                 headers=headers,
                 json=request_payload,
-                timeout=(6, 25),
+                timeout=(4, 8),
             )
             response_body = getattr(response, "text", "")
             if (
@@ -820,7 +817,7 @@ def _ask_google_gemini(
                     params={"key": api_key.strip()},
                     headers=headers,
                     json=retry_payload,
-                    timeout=(6, 25),
+                    timeout=(4, 8),
                 )
         except requests.RequestException as exc:
             last_issue = (
@@ -881,7 +878,7 @@ def ask_groq_chat(
             "Content-Type": "application/json",
         },
         json=request_payload,
-        timeout=(5, 15),
+        timeout=(4, 10),
     )
     if response.status_code >= 400:
         raise GroqUnavailableError(
@@ -917,7 +914,6 @@ def ask_gemini(
     target_date: date | None = None,
     now: datetime | None = None,
     structured_output: bool = False,
-    on_gemini_error: Callable[[str], None] | None = None,
 ) -> str:
     model = model.strip() or DEFAULT_GOOGLE_GEMINI_MODEL
     local_now = now or datetime.now(TIMEZONE)
@@ -962,10 +958,13 @@ def ask_gemini(
         "Asia/Dhaka date, exact local time, completed and upcoming tasks, deadlines, "
         "study gaps, schedule, and exact seven-day calendar mapping as the source of "
         "truth; never guess a weekday or date, and do not invent events. "
-        "Never read the schedule line-by-line like a timetable sheet. Analyze the day's "
-        "workload first, group events naturally by morning, midday, afternoon, and evening, "
-        "skip or briefly summarize already-finished events if it is late in the day, and "
-        "highlight useful free gaps or urgent assignments. "
+        "Never read the schedule line-by-line like a timetable sheet. Describe each "
+        "event naturally according to its category and title; do not repeat generic "
+        "phrases such as 'সিডিউলে পড়ার সময় আছে' for every item. Calculate any remaining "
+        "free time from the actual latest scheduled end time; never assume a fixed "
+        "08:00 AM–10:00 PM day. Analyze the day's workload, group events naturally, "
+        "skip or briefly summarize finished events if it is late, and highlight useful "
+        "free gaps or urgent assignments. "
         "Detect the user's language and intent. If the user speaks in Bangla or Banglish "
         "(for example, 'ajke amr class ache?', 'kal ki ki routine?', or "
         "'amar assignment kobe?'), you MUST write 100% in pure, natural Bangladeshi "
@@ -973,7 +972,7 @@ def ask_gemini(
         "words such as 'बीच में', or raw English words such as 'scheduled', 'dedicado', "
         "'slot', or 'pending'; use natural Bangla equivalents such as "
         "'নির্ধারিত ছিল', 'সময়', and 'বাকি আছে'. Transliterate course names and acronyms "
-        "into Bangla script, such as মেশিন লার্নিং, কম্পাইলার ডিজাইন, and এ আই. Use the "
+        "into Bangla script, such as মেশিন লার্নিং, কম্পাইলার ডিজাইন, and এআই. Use the "
         "seven-day calendar mapping for every date reference, carefully resolve whether "
         "the user means today, tomorrow, or next Thursday, and write weekday names in "
         "Bangla rather than English: Monday is সোমবার, Tuesday মঙ্গলবার, Wednesday বুধবার, "
@@ -999,26 +998,39 @@ def ask_gemini(
         "and 'চিন্তা করো না, ক্লাসের মাঝখানে তোমার জন্য কিছু সুন্দর ফ্রি সময়ও আছে।' "
         "Use the correct Bangla spelling ফাঁকা in every reply. "
         "End with one practical suggestion. English replies may be natural English. "
-        "Use plain text without markdown.\n\n"
+        "When asked a specific factual question about whether a task is saved, "
+        "or about the status of a task on a date, answer that exact question first "
+        "from the complete database records below. Never replace a specific lookup "
+        "with a generic schedule summary. Use plain text without markdown.\n\n"
         f"Schedule context:\n{prompt_context}"
     )
     if structured_output:
         system_prompt = (
             f"{date_focus}\n"
             f"Current local date and time: {local_now.isoformat()} Asia/Dhaka.\n"
+            "First distinguish a factual database question from a command. For "
+            "questions about saved records, dates, or completion history, choose "
+            "QUERY_SCHEDULE and answer the exact question from all supplied task, "
+            "schedule, and history rows. A question such as 'which tasks were not "
+            "completed yesterday?' is never a completion command. "
+            "Action verbs take precedence over schedule nouns: if the user "
+            "imperatively asks to add, create, edit, change, cancel, delete, or "
+            "complete something, classify that mutation even when the utterance "
+            "also contains words like class, schedule, or routine. "
             "Classify the user's Bangla, Banglish, or English utterance into "
             "exactly one action: ADD_SCHEDULE, EDIT_SCHEDULE, CANCEL_SCHEDULE, "
             "MARK_COMPLETE, or QUERY_SCHEDULE. Completion has highest priority: "
-            "if the utterance contains any completion phrase such as কমপ্লিট, "
-            "শেষ, হয়ে গেছে, done, completed, finished, or mark done, choose "
-            "MARK_COMPLETE even when it also mentions a date, time, or schedule. "
+            "only when the user explicitly commands Ash to mark a named task "
+            "complete; completion words inside factual questions do not qualify. "
             "Never turn a completion statement into QUERY_SCHEDULE. Match the "
             "target pending task using its title and any mentioned date/time. "
-            "Use only the supplied schedule inventory; never "
+            "Use only the supplied database inventory; never "
             "invent an existing item or its identifier. Resolve relative dates "
             "against the supplied Asia/Dhaka time. Dates must be YYYY-MM-DD and "
             "times must be 24-hour HH:MM. ADD_SCHEDULE requires title, category "
-            "(Study, Assignment, Project, Personal, Exam, or Class), date, "
+            "(Class / Academic, Study / Reading, Work / Project, "
+            "Assignment / Deadline, Gaming / Entertainment, Outing / Hangout, "
+            "Fitness / Health, or Personal / Daily Habit), date, "
             "start_time, end_time, and priority (High, Medium, or Low). If the "
             "end time is omitted, set it to one hour after the start. EDIT_SCHEDULE "
             "requires target_title and target_date and may set new_title, new_date, "
@@ -1026,7 +1038,11 @@ def ask_gemini(
             "target_title and target_date. Set confirmed_fixed true only when the "
             "user explicitly says they confirm changing or cancelling that fixed "
             "class; otherwise false. QUERY_SCHEDULE includes a short natural "
-            "response in the user's language in the response field. Return one "
+            "response in the user's language in the response field. Describe "
+            "events naturally by category and title; never repeat a generic "
+            "schedule-reading phrase after each item. Use the actual free-time "
+            "intervals supplied for the full calendar day, especially the gap "
+            "after the latest event; do not assume fixed working hours. Return one "
             "JSON object only, without markdown or extra text. Schemas: "
             '{"action":"ADD_SCHEDULE","title":"...","category":"Study",'
             '"date":"YYYY-MM-DD","start_time":"HH:MM","end_time":"HH:MM",'
@@ -1040,7 +1056,7 @@ def ask_gemini(
             '"target_date":"YYYY-MM-DD"}; '
             '{"action":"QUERY_SCHEDULE","response":"..."}.\n\n'
             "For Bangla schedule explanations, use the correct spelling ফাঁকা.\n"
-            f"Schedule inventory:\n{prompt_context}"
+            f"Complete database inventory:\n{prompt_context}"
         )
     last_issue = "Google Gemini API key is not configured."
     if api_key.strip():
@@ -1055,12 +1071,8 @@ def ask_gemini(
         except GeminiUnavailableError as exc:
             last_issue = str(exc)
             LOGGER.warning("Google Gemini unavailable; trying Groq fallback: %s", exc)
-            if on_gemini_error is not None:
-                on_gemini_error(last_issue)
     else:
         LOGGER.info("Gemini key is unavailable; trying Groq fallback.")
-        if on_gemini_error is not None:
-            on_gemini_error(last_issue)
 
     try:
         groq_api_key = get_groq_stt_key().strip()
@@ -1108,7 +1120,6 @@ def classify_voice_command(
     api_key: str,
     model: str,
     now: datetime | None = None,
-    on_gemini_error: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     local_now = now or datetime.now(TIMEZONE)
     local_now = (
@@ -1116,8 +1127,17 @@ def classify_voice_command(
         if local_now.tzinfo is None
         else local_now.astimezone(TIMEZONE)
     )
-    if is_task_completion_request(question):
+    if (
+        is_task_completion_request(question)
+        and not _is_database_record_query(question)
+    ):
         return _match_task_completion(question, local_now)
+    if _ADD_SCHEDULE_REQUEST_PATTERN.search(question) and _spoken_clock_times(
+        question
+    ):
+        local_action = _classify_local_voice_command(question, local_now)
+        if local_action["action"] == "ADD_SCHEDULE":
+            return local_action
 
     tasks = [
         {
@@ -1127,7 +1147,7 @@ def classify_voice_command(
             "status": task["status"],
             "deadline": task.get("deadline"),
         }
-        for task in database.get_tasks(include_done=False)
+        for task in database.get_tasks(include_done=True)
     ]
     weekly_classes = [
         {
@@ -1140,7 +1160,7 @@ def classify_voice_command(
             "end_time": item["end_time"],
             "is_fixed_class": bool(item.get("is_fixed_class")),
         }
-        for item in database.get_weekly_classes()
+        for item in database.get_weekly_classes(enabled_only=False)
     ]
     schedules = [
         {
@@ -1152,7 +1172,7 @@ def classify_voice_command(
             "end_time": item["end_time"],
             "is_fixed_class": bool(item.get("class_is_fixed")),
         }
-        for item in database.get_schedules()
+        for item in database.get_schedules(include_done=True)
     ]
     inventory = json.dumps(
         {
@@ -1161,8 +1181,11 @@ def classify_voice_command(
             "tasks": tasks,
             "weekly_classes": weekly_classes,
             "dated_schedules": schedules,
+            "task_history": database.get_all_task_history(),
         },
         ensure_ascii=False,
+        default=str,
+        separators=(",", ":"),
     )
     response = ask_gemini(
         question,
@@ -1171,7 +1194,6 @@ def classify_voice_command(
         context=inventory,
         now=local_now,
         structured_output=True,
-        on_gemini_error=on_gemini_error,
     ).strip()
     if response.startswith("```"):
         response = re.sub(r"^```(?:json)?\s*|\s*```$", "", response, flags=re.IGNORECASE)
@@ -1187,6 +1209,13 @@ def classify_voice_command(
         "QUERY_SCHEDULE",
     }:
         raise RuntimeError("The AI returned an unsupported voice action.")
+    if payload["action"] == "ADD_SCHEDULE" and isinstance(
+        payload.get("title"), str
+    ):
+        payload["title"] = clean_extracted_title(payload["title"])
+        detected_category = _category_from_schedule_title(payload["title"])
+        if detected_category:
+            payload["category"] = detected_category
     return payload
 
 
@@ -1313,6 +1342,8 @@ def extract_target_date(
 
     if re.search(r"\bday after tomorrow\b|\bporshu\b|পরশু", lowered):
         return today + timedelta(days=2)
+    if re.search(r"\byesterday\b|গতকাল", lowered):
+        return today - timedelta(days=1)
     if re.search(
         r"\btomorrow\b|\bagamikal\b|\bkal(?:ke|ker)?\b|আগামীকাল|"
         r"(?<![\u0980-\u09ff])কাল(?:কে|কের|ে)?(?![\u0980-\u09ff])",
@@ -1434,6 +1465,15 @@ _COMPLETION_TITLE_STOPWORDS = {
     "done",
     "finished",
 }
+_ADD_SCHEDULE_REQUEST_PATTERN = re.compile(
+    r"\b(?:add|create|book)\b|"
+    r"\bschedule\s+(?:an?\s+)?(?:class|meeting|study|assignment|project|exam|task)\b|"
+    r"(?:যোগ\s*কর(?:ো|ে|ুন)?|"
+    r"(?:অ্যাড|এড)(?:\s*কর(?:ো|ে|ুন)?)?|"
+    r"যুক্ত(?:\s*কর(?:ো|ে|ুন)?)?|সেট\s*কর(?:ো|ে|ুন)?|"
+    r"শিডিউল\s*কর(?:ো|ে|ুন)?|রুটিনে\s*রাখ|রাখো)",
+    re.IGNORECASE,
+)
 
 
 def is_task_completion_request(text: str) -> bool:
@@ -1587,24 +1627,24 @@ def _match_task_completion(
     }
 
 
-def _local_schedule_title(question: str) -> str:
-    title = question.casefold().translate(_ASCII_DIGIT_TRANSLATION)
+def clean_extracted_title(raw_title: str) -> str:
+    title = str(raw_title or "").casefold().translate(_ASCII_DIGIT_TRANSLATION)
+    title = re.sub(r"(?<!\w)এই(?=\s*ক্লাস)", "এআই", title)
+    title = re.sub(r"এ\s*আই", "এআই", title)
     title = re.sub(
-        r"(?<!\d)\d{1,2}\s*:\s*\d{2}(?:\s*(?:am|pm))?"
-        r"|\d{1,2}\s*টা(?:\s*\d{1,2}\s*মিনিট)?"
-        r"|\d{1,2}\s*(?:am|pm)\b",
+        r"(?:আমার\s+)?(?:একটা|একটি)\s+(?:ক্লাস|কাজ)(?:\s+আছে)?",
         " ",
         title,
-        flags=re.IGNORECASE,
     )
     title = re.sub(
-        r"\b(?:today|tomorrow|day after tomorrow|monday|tuesday|wednesday|"
-        r"thursday|friday|saturday|sunday|am|pm|at|from|to|until|on|"
-        r"add|create|schedule|book|please|high|medium|low|priority)\b|"
-        r"(?:আজ(?:কে|কের)?|আগামীকাল|কাল(?:কে|কের)?|পরশু|সোমবার|মঙ্গলবার|"
-        r"বুধবার|বৃহস্পতিবার|শুক্রবার|শনিবার|রবিবার|সকাল|ভোর|দুপুর|বিকেল|"
-        r"সন্ধ্যা|রাত|থেকে|পর্যন্ত|যোগ(?:\s*কর(?:ো|ে)?)?|অ্যাড|"
-        r"শিডিউল(?:\s*কর(?:ো|ে)?)?|রাখো|উচ্চ|মাঝারি|নিম্ন|প্রায়োরিটি)",
+        r"এড\s+করো|অ্যাড\s+করো|সেটা\s+এড|সেটা\s+অ্যাড",
+        " ",
+        title,
+    )
+    title = re.sub(
+        r"(?<!\d)\d{1,2}\s*:\s*\d{2}(?:\s*(?:am|pm))?"
+        r"|\d{1,2}\s*টা(?:র|য়|য়|তে)?(?:\s*\d{1,2}\s*মিনিট)?"
+        r"|\d{1,2}\s*(?:am|pm)\b",
         " ",
         title,
         flags=re.IGNORECASE,
@@ -1615,12 +1655,41 @@ def _local_schedule_title(question: str) -> str:
         title,
         flags=re.IGNORECASE,
     )
-    words = [
-        word
-        for word in re.sub(r"[^\w\s\u0980-\u09ff]", " ", title).split()
-        if _completion_title_tokens(word)
-    ]
-    return " ".join(words).title()
+    filler_words = {
+        "a", "after", "am", "an", "and", "at", "before", "between", "book",
+        "create", "day", "for", "from", "high", "is", "low", "medium", "minute",
+        "minutes", "my", "on", "please", "pm", "priority", "schedule", "scheduled",
+        "the", "to", "today", "tomorrow", "until", "add", "কাল", "কালকে",
+        "কালকের", "আগামীকাল", "পরশু", "আজ", "আজকে", "আজকের", "সোমবার",
+        "মঙ্গলবার", "বুধবার", "বৃহস্পতিবার", "শুক্রবার", "শনিবার", "রবিবার",
+        "সকাল", "ভোর", "দুপুর", "বিকেল", "সন্ধ্যা", "রাত", "থেকে", "পর্যন্ত",
+        "সময়ে", "সময়", "সময়েও", "সময়ে", "মিনিট", "টা", "টার", "টায়", "টায়",
+        "ভিতরে", "মধ্যে", "জন্য", "আমার", "একটা", "একটি", "আছে", "সেটা", "এটা",
+        "শিডিউল", "শিডিউলে", "সিডিউল", "সিডিউলে", "এড", "অ্যাড", "যোগ", "যুক্ত",
+        "সেট", "কর", "করো", "করে", "করুন", "করতে", "রাখো", "দাও", "দিয়ে", "দিয়ে",
+        "উচ্চ", "মাঝারি", "নিম্ন", "প্রায়োরিটি",
+    }
+    words = re.sub(r"[^\w\s\u0980-\u09ff]", " ", title).split()
+    cleaned = " ".join(word for word in words if word not in filler_words)
+    cleaned = cleaned.title()
+    return re.sub(
+        r"(?<![A-Za-z])Ai(?![A-Za-z])",
+        "AI",
+        cleaned,
+    )
+
+
+def _category_from_schedule_title(title: str) -> str | None:
+    lowered = title.casefold()
+    if "meeting" in lowered or "মিটিং" in lowered:
+        return "Work / Project"
+    if "class" in lowered or "ক্লাস" in lowered:
+        return "Class / Academic"
+    return None
+
+
+def _local_schedule_title(question: str) -> str:
+    return clean_extracted_title(question)
 
 
 def _local_schedule_time(value: tuple[int, int, str | None]) -> time | None:
@@ -1644,11 +1713,130 @@ def _local_action_query(response: str, target_day: date) -> dict[str, Any]:
     }
 
 
+def _is_database_record_query(question: str) -> bool:
+    lowered = question.casefold()
+    asks_question = bool(
+        re.search(r"\b(?:which|what|is|are|did|was|were)\b|কোন|কি|কী|আছে", lowered)
+    )
+    mentions_task = bool(
+        re.search(r"\b(?:task|tasks|work|routine|record|database|saved|stored)\b|কাজ|রুটিন|ডাটাবেজ|ডেটাবেজ|সেভ|সংরক্ষণ|ইতিহাস", lowered)
+    )
+    asks_status = bool(
+        re.search(
+            r"\b(?:not completed|incomplete|missed|not done|unfinished)\b|"
+            r"কমপ্লিট\s*হয়নি|কমপ্লিট\s*হয়নি|শেষ\s*হয়নি|শেষ\s*হয়নি|"
+            r"অসম্পূর্ণ|করিনি",
+            lowered,
+        )
+    )
+    asks_if_saved = bool(
+        re.search(
+            r"\b(?:database|saved|stored|record)\b|"
+            r"ডাটাবেজ|ডেটাবেজ|সেভ|সংরক্ষণ",
+            lowered,
+        )
+    )
+    return asks_question and mentions_task and (asks_status or asks_if_saved)
+
+
+def _local_database_answer(
+    question: str, local_now: datetime
+) -> str:
+    target_day = extract_target_date(question, local_now) or local_now.date()
+    records = database.get_daily_history(target_day)
+    bangla_question = re.search(r"[\u0980-\u09ff]", question) is not None
+    status_query = _is_database_record_query(question) and bool(
+        re.search(
+            r"\b(?:not completed|incomplete|missed|not done|unfinished)\b|"
+            r"কমপ্লিট\s*হয়নি|কমপ্লিট\s*হয়নি|শেষ\s*হয়নি|শেষ\s*হয়নি|"
+            r"অসম্পূর্ণ|করিনি",
+            question.casefold(),
+        )
+    )
+    date_label = _bangla_date_label(target_day)
+    if status_query:
+        incomplete = [
+            item
+            for item in records
+            if item.get("task_id") is not None
+            and item.get("status") != "completed"
+        ]
+        if not incomplete:
+            if bangla_question:
+                return f"{date_label} কোনো কাজ অসম্পূর্ণ হিসেবে রেকর্ড নেই।"
+            return f"No tasks are recorded as incomplete on {target_day:%B %d, %Y}."
+        titles = ", ".join(str(item["title"]) for item in incomplete)
+        if bangla_question:
+            return f"{date_label} সম্পূর্ণ হয়নি: {titles}।"
+        return f"Not completed on {target_day:%B %d, %Y}: {titles}."
+
+    spoken_tokens = _completion_title_tokens(question)
+    tasks = database.get_tasks(include_done=True)
+    candidates: list[tuple[float, dict[str, Any]]] = []
+    for item in [*records, *tasks]:
+        title_tokens = _completion_title_tokens(str(item.get("title") or ""))
+        if not title_tokens:
+            continue
+        overlap = len(title_tokens & spoken_tokens) / len(title_tokens)
+        if overlap >= 0.6:
+            candidates.append((overlap, item))
+    if not candidates:
+        if bangla_question:
+            return f"{date_label} ওই নামে কোনো কাজের রেকর্ড ডাটাবেজে নেই।"
+        return f"No matching task record was found for {target_day:%B %d, %Y}."
+
+    best_score = max(score for score, _item in candidates)
+    best_matches = [item for score, item in candidates if score == best_score]
+    best_matches.sort(key=lambda item: int(item.get("id") or 0))
+    match = best_matches[0]
+    title = str(match.get("title") or "কাজ")
+    task_id = match.get("task_id", match.get("id"))
+    occurrence = next(
+        (
+            item
+            for item in records
+            if item.get("task_id") is not None
+            and int(item["task_id"]) == int(task_id or 0)
+        ),
+        None,
+    )
+    if occurrence is not None:
+        status_text = {
+            "completed": "কমপ্লিট",
+            "incomplete": "অসম্পূর্ণ",
+            "pending": "পেন্ডিং",
+        }.get(str(occurrence.get("status")), "পেন্ডিং")
+        if bangla_question:
+            return (
+                f"হ্যাঁ, {title} {date_label} ডাটাবেজে আছে; "
+                f"এর অবস্থা {status_text}।"
+            )
+        return (
+            f"Yes, {title} is recorded for {target_day:%B %d, %Y} "
+            f"with status {occurrence.get('status', 'pending')}."
+        )
+    if bangla_question:
+        return (
+            f"হ্যাঁ, {title} কাজটি ডাটাবেজে সেভ আছে, তবে "
+            f"{date_label} কোনো নির্ধারিত সময়ের রেকর্ড নেই।"
+        )
+    return (
+        f"Yes, {title} is saved, but no scheduled occurrence is recorded "
+        f"for {target_day:%B %d, %Y}."
+    )
+
+
 def _classify_local_voice_command(
     question: str,
     local_now: datetime,
 ) -> dict[str, Any]:
     target_day = extract_target_date(question, local_now) or local_now.date()
+    add_request = _ADD_SCHEDULE_REQUEST_PATTERN.search(question)
+    if _is_database_record_query(question) and not add_request:
+        return _local_action_query(
+            _local_database_answer(question, local_now),
+            target_day,
+        )
     if is_task_completion_request(question):
         return _match_task_completion(question, local_now)
 
@@ -1703,13 +1891,9 @@ def _classify_local_voice_command(
             target_day,
         )
 
-    add_request = re.search(
-        r"\b(?:add|create|book)\b|"
-        r"(?:যোগ\s*কর|অ্যাড|শিডিউল\s*কর|রুটিনে\s*রাখ|রাখো)",
-        question,
-        re.IGNORECASE,
-    )
     if add_request:
+        title = _local_schedule_title(question)
+        category = _category_from_schedule_title(title)
         category_options = (
             ("Assignment", ("assignment", "অ্যাসাইনমেন্ট")),
             ("Project", ("project", "প্রজেক্ট")),
@@ -1719,15 +1903,15 @@ def _classify_local_voice_command(
             ("Study", ("study", "পড়াশোনা", "পড়াশোনা", "পড়ার", "পড়ার")),
         )
         lowered = question.casefold()
-        category = next(
-            (
-                label
-                for label, terms in category_options
-                if any(term in lowered for term in terms)
-            ),
-            "Personal",
-        )
-        title = _local_schedule_title(question)
+        if category is None:
+            category = next(
+                (
+                    label
+                    for label, terms in category_options
+                    if any(term in lowered for term in terms)
+                ),
+                "Personal",
+            )
         spoken_times = _spoken_clock_times(question)
         if not title or not spoken_times:
             return _local_action_query(
@@ -1783,7 +1967,8 @@ def is_schedule_query(question: str) -> bool:
     return bool(
         re.search(
             r"\b(?:class|schedule|routine|timetable|assignment|exam|study|"
-            r"homework|course|teacher|task|today|tomorrow|week(?:ly)?|"
+            r"homework|course|teacher|task|database|saved|stored|record|"
+            r"incomplete|not done|today|tomorrow|week(?:ly)?|"
             r"free time|free slots?|deadline|due date|monday|tuesday|"
             r"wednesday|thursday|friday|saturday|sunday|"
             r"ajke|ajker|kal|routine|porashona)\b",
@@ -1791,7 +1976,8 @@ def is_schedule_query(question: str) -> bool:
         )
         or re.search(
             r"(ক্লাস|রুটিন|সময়সূচি|অ্যাসাইনমেন্ট|পরীক্ষা|পড়াশোনা|পড়াশোনা|"
-            r"কোর্স|শিক্ষক|কাজ|আজ|আগামীকাল|কাল|সপ্তাহ|ফাঁকা সময়|খালি সময়|"
+            r"কোর্স|শিক্ষক|কাজ|ডাটাবেজ|ডেটাবেজ|সেভ|সংরক্ষণ|ইতিহাস|"
+            r"অসম্পূর্ণ|কমপ্লিট হয়নি|কমপ্লিট হয়নি|আজ|আগামীকাল|কাল|সপ্তাহ|ফাঁকা সময়|খালি সময়|"
             r"ফ্রি সময়|সোমবার|মঙ্গলবার|বুধবার|বৃহস্পতিবার|শুক্রবার|শনিবার|"
             r"রবিবার|জমা|ডেডলাইন)",
             lowered,
@@ -1802,11 +1988,12 @@ def is_schedule_query(question: str) -> bool:
 def is_voice_mutation_request(text: str) -> bool:
     return bool(
         is_task_completion_request(text)
+        or _ADD_SCHEDULE_REQUEST_PATTERN.search(text)
         or re.search(
             r"\b(?:add|create|edit|change|update|move|reschedule|cancel|delete|"
             r"remove)\b|\b(?:schedule|book)\s+(?:an?\s+)?(?:class|meeting|"
             r"study|assignment|project|exam|task)\b|"
-            r"(?:যোগ কর|অ্যাড|শিডিউল কর|রাখো|বদল|চেঞ্জ|পরিবর্তন|"
+            r"(?:এড|যোগ কর|অ্যাড|শিডিউল কর|রাখো|বদল|চেঞ্জ|পরিবর্তন|"
             r"ক্যানসেল|বাতিল|ডিলিট|মুছে)",
             text,
             re.IGNORECASE,
@@ -1828,15 +2015,15 @@ def _local_schedule_events(
     events: list[dict[str, Any]] = []
     busy_intervals: list[tuple[time, time]] = []
     for item in database.get_classes_for_day(day):
-        start = "08:00" if item.get("all_day") else item["start_time"]
-        end = "22:00" if item.get("all_day") else item["end_time"]
+        start = "00:00" if item.get("all_day") else item["start_time"]
+        end = "23:59" if item.get("all_day") else item["end_time"]
         events.append(
             {
                 "start": start,
                 "end": end,
                 "title": item.get("course") or "নির্ধারিত ক্লাস",
                 "teacher": item.get("teacher") or "",
-                "kind": "ক্লাস",
+                "kind": "class",
             }
         )
         busy_intervals.append(
@@ -1852,18 +2039,82 @@ def _local_schedule_events(
         end_dt = datetime.fromisoformat(item["end_time"])
         start = start_dt.time().replace(tzinfo=None)
         end = end_dt.time().replace(tzinfo=None)
+        title = item.get("title") or item.get("event_type") or "Scheduled activity"
+        title_lower = str(title).casefold()
+        category = str(item.get("category") or item.get("event_type") or "").casefold()
+        if "meeting" in title_lower or "মিটিং" in title_lower:
+            kind = "meeting"
+        elif category in {"class", "class / academic"}:
+            kind = "class"
+        elif category in {"assignment", "assignment / deadline", "exam"}:
+            kind = "assignment"
+        elif category in {"study", "study / reading"}:
+            kind = "study"
+        elif category in {"fitness", "fitness / health"}:
+            kind = "fitness"
+        elif category in {"gaming", "gaming / entertainment"}:
+            kind = "gaming"
+        elif category in {"outing", "outing / hangout"}:
+            kind = "outing"
+        elif category in {"project", "work / project", "homework"}:
+            kind = "work"
+        else:
+            kind = "activity"
         events.append(
             {
                 "start": start.strftime("%H:%M"),
                 "end": end.strftime("%H:%M"),
-                "title": item.get("title") or item.get("event_type") or "পড়ার সময়",
+                "title": title,
                 "teacher": item.get("task_teacher") or "",
-                "kind": "পড়ার সময়",
+                "kind": kind,
             }
         )
         busy_intervals.append((start, end))
     events.sort(key=lambda event: event["start"])
     return events, busy_intervals
+
+
+def _local_event_summary(event: dict[str, Any]) -> str:
+    time_range = _spoken_bangla_time_range(event["start"], event["end"])
+    title = str(event["title"])
+    kind = event.get("kind")
+    if kind == "class":
+        class_suffix = (
+            ""
+            if re.search(r"\bclass\b|ক্লাস", title, re.IGNORECASE)
+            else " ক্লাস"
+        )
+        summary = f"{time_range} পর্যন্ত {title}{class_suffix} রয়েছে"
+    elif kind == "meeting":
+        summary = f"{time_range} পর্যন্ত {title} আছে"
+    elif kind == "study":
+        summary = f"{time_range} পর্যন্ত {title} নিয়ে পড়াশোনা হবে"
+    elif kind == "assignment":
+        summary = f"{time_range} পর্যন্ত {title} জমা দিতে হবে"
+    elif kind == "fitness":
+        summary = f"{time_range} পর্যন্ত {title} করবে"
+    elif kind == "gaming":
+        summary = f"{time_range} পর্যন্ত {title} খেলবে"
+    elif kind == "outing":
+        summary = f"{time_range} পর্যন্ত {title} উপভোগ করবে"
+    elif kind == "work":
+        summary = f"{time_range} পর্যন্ত {title} কাজ রয়েছে"
+    else:
+        summary = f"{time_range} পর্যন্ত {title} নির্ধারিত আছে"
+
+    teacher = str(event.get("teacher") or "")
+    if teacher and teacher.casefold() not in title.casefold():
+        summary += f", শিক্ষক {teacher}"
+    return summary
+
+
+def _spoken_bangla_time_after(value: str) -> str:
+    phrase = _spoken_bangla_time(value)
+    if phrase.endswith("টা"):
+        return f"{phrase}র"
+    if phrase.endswith("মিনিট"):
+        return f"{phrase}ের"
+    return f"{phrase}এর"
 
 
 def _build_local_week_response(local_now: datetime) -> str:
@@ -1882,15 +2133,10 @@ def _build_local_week_response(local_now: datetime) -> str:
             ]
         if not events:
             continue
-        first_event = events[0]
-        time_range = _spoken_bangla_time_range(
-            first_event["start"], first_event["end"]
-        )
         summary = (
             f"{_bangla_date_label(day)} তোমার {len(events)}"
             .translate(_BANGLA_DIGIT_TRANSLATION)
-            + f"টি নির্ধারিত বিষয় আছে, যেমন {time_range} সময়ে "
-            f"{first_event['title']}"
+            + f"টি নির্ধারিত বিষয় আছে, যেমন {_local_event_summary(events[0])}"
         )
         if len(events) > 1:
             summary += (
@@ -1949,6 +2195,8 @@ def build_local_schedule_response(
         if local_now.tzinfo is None
         else local_now.astimezone(TIMEZONE)
     )
+    if _is_database_record_query(question):
+        return _local_database_answer(question, local_now)
     target_day = target_date or extract_target_date(question, local_now)
     has_target_date = target_day is not None
     if target_day is None and re.search(
@@ -1969,7 +2217,7 @@ def build_local_schedule_response(
     current_time = (
         local_now.replace(tzinfo=None).time()
         if target_day == local_now.date()
-        else time(8, 0)
+        else time(0, 0)
     )
     visible_events = [
         event
@@ -1990,17 +2238,9 @@ def build_local_schedule_response(
             f"{count}".translate(_BANGLA_DIGIT_TRANSLATION)
             + "টি নির্ধারিত বিষয় আছে"
         )
-        descriptions = []
-        for event in visible_events[:3]:
-            time_range = _spoken_bangla_time_range(
-                event["start"], event["end"]
-            )
-            description = (
-                f"{time_range} সময়ে {event['title']} {event['kind']} আছে"
-            )
-            if event["teacher"]:
-                description += f", শিক্ষক {event['teacher']}"
-            descriptions.append(description)
+        descriptions = [
+            _local_event_summary(event) for event in visible_events[:3]
+        ]
         if len(visible_events) > 3:
             descriptions.append(
                 f"আরও {len(visible_events) - 3}".translate(
@@ -2015,37 +2255,16 @@ def build_local_schedule_response(
             "ক্লাস বা পড়ার সময় নির্ধারিত নেই"
         )
 
-    workday_start = time(8, 0)
-    workday_end = time(22, 0)
-    cursor = max(workday_start, current_time)
-    free_intervals: list[tuple[time, time]] = []
-    for busy_start, busy_end in sorted(busy_intervals):
-        busy_start = max(workday_start, busy_start)
-        busy_end = min(workday_end, busy_end)
-        if busy_start > cursor:
-            free_intervals.append((cursor, busy_start))
-        cursor = max(cursor, busy_end)
-    if cursor < workday_end:
-        free_intervals.append((cursor, workday_end))
-    useful_gaps = [
-        (start, end)
-        for start, end in free_intervals
-        if datetime.combine(target_day, end)
-        - datetime.combine(target_day, start)
-        >= timedelta(minutes=45)
-    ]
-    if useful_gaps:
-        gap_start, gap_end = max(
-            useful_gaps,
-            key=lambda interval: (
-                datetime.combine(target_day, interval[1])
-                - datetime.combine(target_day, interval[0])
-            ),
-        )
-        sentences.append(
-            f"মাঝখানে {_spoken_bangla_time_range(gap_start.strftime('%H:%M'), gap_end.strftime('%H:%M'))} "
-            "পর্যন্ত ভালো একটি ফাঁকা সময় আছে"
-        )
+    if events and busy_intervals:
+        last_event_end = max(end for _start, end in busy_intervals)
+        free_after = max(current_time, last_event_end)
+        if free_after < time(23, 59):
+            free_after_text = _spoken_bangla_time_after(
+                free_after.strftime("%H:%M")
+            )
+            sentences.append(
+                f"{free_after_text} পর থেকে তোমার বাকি দিনটা ফাঁকা আছে"
+            )
 
     if has_target_date:
         pending_tasks = [
@@ -2088,9 +2307,7 @@ def build_local_schedule_response(
         sentences.append(
             f"সামনে {task['title']} কাজটি {due_phrase} জমা দিতে হবে"
         )
-    sentences.append(
-        "আমার পরামর্শ, ফাঁকা সময়টুকু সবচেয়ে জরুরি পড়ার কাজে লাগাও"
-    )
+    sentences.append("আমার পরামর্শ, সবচেয়ে জরুরি কাজটি আগে গুছিয়ে নাও")
     return prepare_text_for_tts("। ".join(sentences))
 
 
@@ -2116,14 +2333,109 @@ def _audio_meets_minimum_duration(audio: Any) -> bool:
     bytes_per_second = sample_rate * sample_width
     if bytes_per_second <= 0:
         return False
-    return len(frame_data) / bytes_per_second >= 0.85
+    duration = len(frame_data) / bytes_per_second
+    return 0.9 <= duration <= 10.0
+
+
+def _audio_passes_human_speech_gate(
+    audio: Any, energy_threshold: int | float | None = None
+) -> bool:
+    try:
+        frame_data = audio.frame_data
+        sample_rate = int(audio.sample_rate)
+        sample_width = int(audio.sample_width)
+    except AttributeError:
+        return True
+    except (TypeError, ValueError):
+        return False
+    if not isinstance(frame_data, (bytes, bytearray, memoryview)):
+        return True
+    if sample_rate <= 0 or sample_width not in (1, 2, 4):
+        return False
+    if not _audio_meets_minimum_duration(audio):
+        return False
+
+    raw_frames = bytes(frame_data)
+    if sample_width == 1:
+        samples = [sample - 128 for sample in raw_frames]
+    else:
+        sample_format = "<h" if sample_width == 2 else "<i"
+        usable_length = len(raw_frames) - len(raw_frames) % sample_width
+        samples = [
+            sample[0]
+            for sample in struct.iter_unpack(
+                sample_format, raw_frames[:usable_length]
+            )
+        ]
+    if len(samples) < sample_rate:
+        return False
+
+    frame_size = max(1, round(sample_rate * 0.02))
+    frame_rms: list[float] = []
+    frame_zcr: list[float] = []
+    for start in range(0, len(samples), frame_size):
+        frame = samples[start : start + frame_size]
+        if not frame:
+            continue
+        frame_rms.append(
+            (sum(sample * sample for sample in frame) / len(frame)) ** 0.5
+        )
+        crossings = sum(
+            (left < 0 <= right) or (right < 0 <= left)
+            for left, right in zip(frame, frame[1:])
+        )
+        frame_zcr.append(crossings / max(1, len(frame) - 1))
+
+    sorted_rms = sorted(frame_rms)
+    ambient_rms = max(1.0, sorted_rms[int((len(sorted_rms) - 1) * 0.2)])
+    peak_rms = max(frame_rms, default=0.0)
+    try:
+        threshold = float(energy_threshold)
+    except (TypeError, ValueError):
+        threshold = float(_mic_energy_threshold())
+    active_frames = [
+        index for index, rms in enumerate(frame_rms) if rms >= threshold
+    ]
+    active_duration = len(active_frames) * frame_size / sample_rate
+    active_zcr = (
+        sum(frame_zcr[index] for index in active_frames) / len(active_frames)
+        if active_frames
+        else 0.0
+    )
+    return (
+        0.9 <= active_duration <= 10.0
+        and peak_rms > ambient_rms * 2.5
+        and 0.008 <= active_zcr <= 0.35
+    )
 
 
 def _is_valid_stt_transcript(transcript: str) -> bool:
     if _INVALID_TRANSCRIPT_PATTERN.search(transcript):
         return False
     normalized = transcript.casefold()
-    return not any(phrase in normalized for phrase in _WHISPER_NOISE_PHRASES)
+    if any(phrase in normalized for phrase in _WHISPER_NOISE_PHRASES):
+        return False
+    tokens: list[str] = []
+    current_token = ""
+    for character in normalized:
+        if character.isalnum() or unicodedata.category(character).startswith("M"):
+            current_token += character
+        elif current_token:
+            tokens.append(current_token)
+            current_token = ""
+    if current_token:
+        tokens.append(current_token)
+    previous_token = ""
+    consecutive_count = 0
+    for token in tokens:
+        if token == previous_token:
+            consecutive_count += 1
+            if consecutive_count >= 3:
+                return False
+        else:
+            previous_token = token
+            consecutive_count = 1
+    return True
 
 
 def _recognize_google(
@@ -2141,7 +2453,7 @@ def _recognize_google(
         )
         return None, exc
     if transcript and not _is_valid_stt_transcript(transcript):
-        LOGGER.warning("Discarded STT transcript containing unsupported script/noise.")
+        LOGGER.warning("Discarded STT transcript containing unsupported script/noise/repetition.")
         return None, None
     return (transcript or None), None
 
@@ -2155,6 +2467,7 @@ def _recognize_with_groq(audio: Any, api_key: str) -> str:
             data={
                 "model": "whisper-large-v3-turbo",
                 "language": "bn",
+                "temperature": 0.0,
                 "prompt": (
                     "Hey Ash, schedule, class, assignment, আজকের শিডিউল, রুটিন"
                 ),
@@ -2174,7 +2487,9 @@ def _recognize_with_groq(audio: Any, api_key: str) -> str:
         raise RuntimeError("Groq STT returned an empty transcript.")
     transcript = transcript.strip()
     if not _is_valid_stt_transcript(transcript):
-        raise RuntimeError("Groq STT returned a rejected script/noise transcript.")
+        raise RuntimeError(
+            "Groq STT returned a rejected script/noise/repetition transcript."
+        )
     return transcript
 
 
@@ -2193,7 +2508,9 @@ def _recognize_offline(
         )
         return None
     if transcript and not _is_valid_stt_transcript(transcript):
-        LOGGER.warning("Discarded offline STT transcript containing unsupported script/noise.")
+        LOGGER.warning(
+            "Discarded offline STT transcript containing unsupported script/noise/repetition."
+        )
         return None
     return transcript or None
 
@@ -2218,6 +2535,11 @@ def _recognize(
 ) -> str:
     if not _audio_meets_minimum_duration(audio):
         LOGGER.debug("Discarded audio shorter than the minimum speech duration.")
+        return ""
+    if not _audio_passes_human_speech_gate(
+        audio, getattr(recognizer, "energy_threshold", None)
+    ):
+        LOGGER.debug("Discarded audio that did not pass the human-speech gate.")
         return ""
     sr = _speech_recognition_module()
     request_errors: list[Exception] = []
@@ -2277,16 +2599,44 @@ def _has_wake_word(text: str) -> bool:
 
 
 def _is_meaningful_transcript(text: str) -> bool:
-    if _has_wake_word(text):
-        return True
-    normalized = " ".join(
-        re.sub(r"[^\w\s]", " ", text.casefold(), flags=re.UNICODE).split()
-    )
-    if normalized in {"thank you", "you", "bye", "আহ", "হুম"}:
+    if re.search(r"[\u0980-\u09ff]+-[\u0980-\u09ff]+", text):
         return False
-    meaningful_words = re.findall(r"[^\W_]+", text, flags=re.UNICODE)
-    meaningful_characters = len(re.sub(r"\s", "", text))
-    return len(meaningful_words) >= 2 and meaningful_characters >= 6
+    tokens: list[str] = []
+    current_token = ""
+    for character in text.casefold():
+        if character.isalnum() or unicodedata.category(character).startswith("M"):
+            current_token += character
+        elif current_token:
+            tokens.append(current_token)
+            current_token = ""
+    if current_token:
+        tokens.append(current_token)
+
+    # A standalone wake word only opens the follow-up capture; it is not a command.
+    wake_only = _has_wake_word(text) and len(tokens) == 1
+    if wake_only:
+        return True
+
+    meaningful_words = [token for token in tokens if len(token) >= 2]
+    valid_vocabulary = {
+        "ash", "hey", "hi", "aish", "অ্যাশ", "হেয়ার", "হেয়ার",
+        "হেই", "হে",
+        "রুটিন", "ক্লাস", "শিডিউল", "সিডিউল", "অ্যাসাইনমেন্ট", "কাজ",
+        "সময়", "সময়", "আজ", "আজকে", "আজকের", "কাল", "আগামী",
+        "আগামীকাল", "বলো", "অ্যাড", "কমপ্লিট", "ক্যানসেল", "চেঞ্জ",
+        "তুমি", "আমার", "কী", "কি", "কয়টায়", "কয়টায়",
+        "schedule", "schedules", "routine", "class", "classes",
+        "task", "tasks", "today", "tomorrow", "what", "add", "done",
+        "cancel", "change", "hello", "yes", "no", "please", "tell",
+        "show", "check", "time", "when",
+        "হ্যাঁ", "হ্যা", "না", "হবে", "হয়েছে", "হয়েছে", "হয়ে", "গেছে",
+        "আছে", "করে", "দাও", "দেখাও", "করো", "কখন", "কোথায়", "কোথায়",
+        "পরের", "পরবর্তী", "পড়ব", "পড়ব", "পড়তে", "পড়তে",
+    }
+    return (
+        len(meaningful_words) >= 2
+        and any(word in valid_vocabulary for word in meaningful_words)
+    )
 
 
 def needs_follow_up(command: str) -> bool:
@@ -2298,6 +2648,11 @@ def _recognize_wake_word(
 ) -> str:
     if not _audio_meets_minimum_duration(audio):
         LOGGER.debug("Discarded wake-word audio shorter than the minimum duration.")
+        return ""
+    if not _audio_passes_human_speech_gate(
+        audio, getattr(recognizer, "energy_threshold", None)
+    ):
+        LOGGER.debug("Discarded wake-word audio that did not pass the speech gate.")
         return ""
     sr = _speech_recognition_module()
     request_errors: list[Exception] = []
@@ -2334,6 +2689,41 @@ def _recognize_wake_word(
 
 class _WakeListenerStopped(Exception):
     pass
+
+
+def _apply_microphone_threshold(recognizer: Any) -> None:
+    ambient_threshold = getattr(
+        recognizer,
+        "_ash_ambient_energy_threshold",
+        recognizer.energy_threshold,
+    )
+    with _MIC_SENSITIVITY_LOCK:
+        sensitivity = _MIC_SENSITIVITY
+    recognizer.energy_threshold = max(
+        650,
+        int(max(float(ambient_threshold) * 2.2, 650.0) / sensitivity),
+    )
+
+
+def _calibrate_microphone(recognizer: Any, source: Any) -> None:
+    recognizer.dynamic_energy_threshold = False
+    recognizer.energy_threshold = _mic_energy_threshold()
+    recognizer.adjust_for_ambient_noise(source, duration=1.0)
+    recognizer._ash_ambient_energy_threshold = float(recognizer.energy_threshold)
+    _apply_microphone_threshold(recognizer)
+
+
+def _wait_for_speech_cooldown(stop_event: threading.Event) -> bool:
+    while _VOICE_SPEECH_ACTIVE.is_set():
+        if stop_event.wait(0.05):
+            return False
+    while True:
+        with _VOICE_CAPTURE_LOCK:
+            remaining = _VOICE_CAPTURE_BLOCKED_UNTIL - time_module.monotonic()
+        if remaining <= 0:
+            return not stop_event.is_set()
+        if stop_event.wait(min(remaining, 0.05)):
+            return False
 
 
 class _StopAwareStream:
@@ -2399,7 +2789,7 @@ def listen_for_wake_word(
     recognizer.pause_threshold = VOICE_PAUSE_THRESHOLD
     recognizer.non_speaking_duration = VOICE_NON_SPEAKING_DURATION
     recognizer.energy_threshold = _mic_energy_threshold()
-    recognizer.dynamic_energy_threshold = True
+    recognizer.dynamic_energy_threshold = False
     recognizer.dynamic_energy_adjustment_damping = 0.15
     wake_stream: _StopAwareStream | None = None
     try:
@@ -2411,15 +2801,20 @@ def listen_for_wake_word(
                     _ACTIVE_WAKE_STREAM = wake_stream
                 if on_listening is not None:
                     on_listening()
-                recognizer.adjust_for_ambient_noise(source, duration=0.5)
-                recognizer.energy_threshold = _mic_energy_threshold()
+                _calibrate_microphone(recognizer, source)
+                recalibrate_at = time_module.monotonic() + 30.0
                 while not stop_event.is_set():
                     if listener_enabled is not None and not listener_enabled():
                         busy_event.wait(0.1)
                         continue
                     if busy_event.wait(0.1):
                         continue
-                    recognizer.energy_threshold = _mic_energy_threshold()
+                    if time_module.monotonic() >= recalibrate_at:
+                        _calibrate_microphone(recognizer, source)
+                        recalibrate_at = time_module.monotonic() + 30.0
+                    if not _wait_for_speech_cooldown(stop_event):
+                        break
+                    _apply_microphone_threshold(recognizer)
                     try:
                         with microphone_lock:
                             if (
@@ -2459,6 +2854,12 @@ def listen_for_wake_word(
                             and not listener_enabled()
                         )
                     ):
+                        continue
+                    if not _audio_passes_human_speech_gate(
+                        audio, recognizer.energy_threshold
+                    ):
+                        _calibrate_microphone(recognizer, source)
+                        recalibrate_at = time_module.monotonic() + 30.0
                         continue
                     try:
                         transcript = _recognize_wake_word(audio, recognizer)
@@ -2503,6 +2904,8 @@ def listen_after_wake(
     recognizer: Any,
     stop_event: threading.Event,
 ) -> str:
+    if not _wait_for_speech_cooldown(stop_event):
+        return ""
     recognizer.pause_threshold = VOICE_PAUSE_THRESHOLD
     recognizer.non_speaking_duration = VOICE_NON_SPEAKING_DURATION
     audio = recognizer.listen(
@@ -2524,6 +2927,8 @@ def listen_for_task_checkin(
 ) -> str:
     if stop_event.is_set():
         return ""
+    if not _wait_for_speech_cooldown(stop_event):
+        return ""
     sr = _speech_recognition_module()
     recognizer = sr.Recognizer()
     recognizer.pause_threshold = VOICE_PAUSE_THRESHOLD
@@ -2531,8 +2936,7 @@ def listen_for_task_checkin(
     try:
         with _MICROPHONE_SESSION_LOCK:
             with sr.Microphone(sample_rate=16000) as source:
-                recognizer.adjust_for_ambient_noise(source, duration=0.25)
-                recognizer.energy_threshold = _mic_energy_threshold()
+                _calibrate_microphone(recognizer, source)
                 audio = recognizer.listen(
                     source,
                     timeout=timeout,
@@ -2660,7 +3064,7 @@ def play_listening_chime() -> None:
         LOGGER.debug("Could not play the listening chime.", exc_info=True)
 
 
-def speak_reply(text: str, stop_event: threading.Event) -> None:
+def _speak_reply(text: str, stop_event: threading.Event) -> None:
     source_text = _clean_tts_text(text)
     if not source_text:
         return
@@ -2751,6 +3155,17 @@ def speak_reply(text: str, stop_event: threading.Event) -> None:
         _speak_offline(offline_text, stop_event)
     except Exception:
         LOGGER.exception("All available speech fallbacks failed.")
+
+
+def speak_reply(text: str, stop_event: threading.Event) -> None:
+    global _VOICE_CAPTURE_BLOCKED_UNTIL
+    _VOICE_SPEECH_ACTIVE.set()
+    try:
+        _speak_reply(text, stop_event)
+    finally:
+        with _VOICE_CAPTURE_LOCK:
+            _VOICE_CAPTURE_BLOCKED_UNTIL = time_module.monotonic() + 1.2
+        _VOICE_SPEECH_ACTIVE.clear()
 
 
 def initialize_audio() -> bool:

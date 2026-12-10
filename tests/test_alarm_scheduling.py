@@ -81,6 +81,36 @@ class AlarmSchedulingTests(unittest.TestCase):
         )
         self.assertEqual(job.next_run_time, start.replace(tzinfo=self.notifier.timezone))
 
+    def test_alarm_prompts_user_to_attend_class_or_start_task(self) -> None:
+        callback = Mock()
+        self.notifier.on_alarm = callback
+        base_event = {
+            "title": "Computer Vision",
+            "detail": "Tasin Sir",
+            "category": "Class",
+            "start_time": "2026-12-11T09:30:00+06:00",
+        }
+
+        with (
+            patch(
+                "scheduler_voice.database.get_settings",
+                return_value={"display_name": "", "alarm_sound_path": ""},
+            ),
+            patch.object(self.notifier, "_play_alarm_sound"),
+            patch("scheduler_voice.threading.Thread"),
+        ):
+            self.notifier._activate_alarm(
+                {**base_event, "event_type": "class"}
+            )
+            class_message = callback.call_args.args[1]
+            self.notifier._activate_alarm(
+                {**base_event, "event_type": "study", "title": "Study chapter"}
+            )
+            task_message = callback.call_args.args[1]
+
+        self.assertIn("time to attend", class_message)
+        self.assertIn("time to work on Study chapter", task_message)
+
     def test_reload_jobs_schedules_items_added_after_startup(self) -> None:
         self.notifier.start()
         class_id, _start = self._add_future_class(days_ahead=1, hour=15)
@@ -334,12 +364,17 @@ class AlarmSchedulingTests(unittest.TestCase):
             task_end.isoformat(),
             "Study",
         )
+        database.set_schedule_checkin_status(schedule_id, "incomplete")
 
         new_start_text, new_end_text = database.extend_task_schedule(
             schedule_id,
             30,
         )
 
+        self.assertEqual(
+            database.get_schedules(include_done=True)[0]["checkin_status"],
+            "pending",
+        )
         new_start = datetime.fromisoformat(new_start_text)
         new_end = datetime.fromisoformat(new_end_text)
         self.assertEqual(new_end - new_start, timedelta(minutes=40))

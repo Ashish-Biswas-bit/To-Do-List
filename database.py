@@ -1,4 +1,4 @@
-"""SQLite persistence and migration helpers for the academic study planner."""
+"""SQLite persistence and migration helpers for the life and routine planner."""
 
 from __future__ import annotations
 
@@ -12,6 +12,14 @@ from time_utils import format_time_12h as _format_time_12h
 
 DB_PATH = Path(__file__).with_name("study_planner.db")
 CATEGORIES = (
+    "Class / Academic",
+    "Study / Reading",
+    "Work / Project",
+    "Assignment / Deadline",
+    "Gaming / Entertainment",
+    "Outing / Hangout",
+    "Fitness / Health",
+    "Personal / Daily Habit",
     "Assignment",
     "Class",
     "Class Test (CT)",
@@ -238,9 +246,48 @@ def initialize_database() -> None:
             ("class_id", "INTEGER REFERENCES weekly_classes(id) ON DELETE CASCADE"),
             ("event_type", "TEXT NOT NULL DEFAULT 'study'"),
             ("is_manual", "INTEGER NOT NULL DEFAULT 0"),
+            ("checkin_status", "TEXT NOT NULL DEFAULT 'pending'"),
         ):
             if column not in schedule_columns:
                 connection.execute(f"ALTER TABLE schedules ADD COLUMN {column} {definition}")
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS task_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                event_key TEXT NOT NULL UNIQUE,
+                occurrence_date TEXT NOT NULL,
+                task_id INTEGER,
+                schedule_id INTEGER,
+                class_id INTEGER,
+                start_time TEXT,
+                end_time TEXT,
+                title TEXT NOT NULL,
+                category TEXT NOT NULL,
+                priority TEXT NOT NULL DEFAULT '',
+                course TEXT NOT NULL DEFAULT '',
+                teacher TEXT NOT NULL DEFAULT '',
+                location TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'pending',
+                is_fixed_class INTEGER NOT NULL DEFAULT 0,
+                recorded_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        history_columns = {
+            row["name"] for row in connection.execute("PRAGMA table_info(task_history)")
+        }
+        for column in ("priority", "course", "teacher", "location"):
+            if column not in history_columns:
+                definition = (
+                    "TEXT NOT NULL DEFAULT ''"
+                )
+                connection.execute(
+                    f"ALTER TABLE task_history ADD COLUMN {column} {definition}"
+                )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_task_history_date ON task_history(occurrence_date, start_time)"
+        )
         connection.execute(
             """
             CREATE TABLE IF NOT EXISTS settings (
@@ -535,7 +582,7 @@ def _validate_task(
         raise ValueError("Priority must be High, Medium, or Low.")
     if estimated_minutes < 1:
         raise ValueError("Estimated duration must be at least one minute.")
-    if status not in ("Pending", "Done"):
+    if status not in ("Pending", "Done", "incomplete"):
         raise ValueError("Invalid task status.")
     if category not in CATEGORIES:
         raise ValueError("Choose a supported academic category.")
@@ -567,7 +614,7 @@ def update_task(
         completed_at = existing["completed_at"]
         if status == "Done" and existing["status"] != "Done":
             completed_at = datetime.now().isoformat(timespec="seconds")
-        elif status == "Pending":
+        elif status != "Done":
             completed_at = None
         connection.execute(
             """
@@ -583,7 +630,7 @@ def update_task(
 
 
 def set_task_status(task_id: int, status: str) -> None:
-    if status not in ("Pending", "Done"):
+    if status not in ("Pending", "Done", "incomplete"):
         raise ValueError("Invalid task status.")
     with _connect() as connection:
         cursor = connection.execute(
@@ -597,10 +644,61 @@ def set_task_status(task_id: int, status: str) -> None:
         )
         if cursor.rowcount == 0:
             raise ValueError("Task not found.")
+        connection.execute(
+            "UPDATE schedules SET checkin_status=? WHERE task_id=?",
+            (
+                "completed"
+                if status == "Done"
+                else "incomplete"
+                if status == "incomplete"
+                else "pending",
+                task_id,
+            ),
+        )
+        today = date.today()
+        _snapshot_history_day(connection, today)
+        history_status = (
+            "completed"
+            if status == "Done"
+            else "incomplete"
+            if status == "incomplete"
+            else "pending"
+        )
+        connection.execute(
+            """
+            UPDATE task_history SET status=?, updated_at=?
+            WHERE task_id=? AND occurrence_date=?
+            """,
+            (
+                history_status,
+                datetime.now().isoformat(timespec="seconds"),
+                task_id,
+                today.isoformat(),
+            ),
+        )
 
 
 def delete_task(task_id: int) -> None:
     with _connect() as connection:
+        schedule_days = [
+            date.fromisoformat(str(row["day"]))
+            for row in connection.execute(
+                """
+                SELECT DISTINCT substr(start_time, 1, 10) AS day FROM schedules
+                WHERE task_id=? AND substr(start_time, 1, 10)<=?
+                """,
+                (task_id, date.today().isoformat()),
+            )
+        ]
+        for day in schedule_days:
+            _snapshot_history_day(connection, day)
+        deadline = connection.execute(
+            "SELECT deadline FROM tasks WHERE id=?", (task_id,)
+        ).fetchone()
+        if deadline and deadline["deadline"]:
+            deadline_day = date.fromisoformat(str(deadline["deadline"]))
+            if deadline_day <= date.today():
+                _snapshot_history_day(connection, deadline_day)
         schedule_event_keys = (
             f"schedule:{row['id']}"
             for row in connection.execute(
@@ -646,7 +744,9 @@ def get_tasks(
     conditions: list[str] = []
     parameters: list[Any] = []
     if not include_done:
-        conditions.append("status != 'Done'")
+        conditions.append(
+            "LOWER(status) NOT IN ('done', 'completed', 'incomplete')"
+        )
     if on_date is not None:
         day = on_date.isoformat() if isinstance(on_date, date) else date.fromisoformat(on_date).isoformat()
         conditions.append("deadline = ?")
@@ -683,7 +783,17 @@ def add_weekly_class(
         raise ValueError("Title is required.")
     if event_type == "task":
         event_type = "project"
-    if event_type not in ("class", "study", "project", "exam", "personal"):
+    if event_type not in (
+        "class",
+        "study",
+        "project",
+        "assignment",
+        "exam",
+        "entertainment",
+        "outing",
+        "fitness",
+        "personal",
+    ):
         raise ValueError("Choose a supported schedule category.")
     if priority not in PRIORITIES:
         raise ValueError("Priority must be High, Medium, or Low.")
@@ -736,6 +846,7 @@ def add_weekly_class(
             ).fetchone()
             if existing_item is None:
                 raise ValueError("Schedule entry not found.")
+            _snapshot_class_occurrences(connection, class_id)
 
         weekdays_text = ",".join(str(day) for day in selected_weekdays)
         if class_id is None:
@@ -777,6 +888,7 @@ def delete_weekly_class(class_id: int) -> None:
         ).fetchone()
         if item is None:
             raise ValueError("Schedule entry not found.")
+        _snapshot_class_occurrences(connection, class_id)
         _exclude_fixed_class(connection, item)
         schedule_event_keys = (
             f"schedule:{row['id']}"
@@ -799,6 +911,71 @@ def _class_matches_weekday(item: dict[str, Any], weekday: int) -> bool:
     return weekday in {int(value) for value in weekdays.split(",") if value}
 
 
+def _classes_for_day(
+    connection: sqlite3.Connection, day: date
+) -> list[dict[str, Any]]:
+    rows = [
+        dict(row)
+        for row in connection.execute(
+            """
+            SELECT * FROM weekly_classes
+            WHERE enabled=1 AND (event_date IS NULL OR event_date=?)
+            ORDER BY start_time, id
+            """,
+            (day.isoformat(),),
+        )
+    ]
+    return [
+        item
+        for item in rows
+        if (
+            item.get("event_date") == day.isoformat()
+            if item.get("event_date")
+            else _class_matches_weekday(item, day.weekday())
+        )
+    ]
+
+
+def _snapshot_class_occurrences(
+    connection: sqlite3.Connection, class_id: int
+) -> None:
+    row = connection.execute(
+        "SELECT * FROM weekly_classes WHERE id=?", (class_id,)
+    ).fetchone()
+    if row is None:
+        return
+    item = dict(row)
+    today = date.today()
+    start_day = (
+        date.fromisoformat(str(item["event_date"]))
+        if item["event_date"]
+        else today - timedelta(days=365)
+    )
+    current_day = start_day
+    while current_day <= today:
+        is_occurrence = (
+            item.get("event_date") == current_day.isoformat()
+            if item.get("event_date")
+            else _class_matches_weekday(item, current_day.weekday())
+        )
+        if is_occurrence:
+            _upsert_history(
+                connection,
+                event_key=f"class:{class_id}:{current_day.isoformat()}",
+                occurrence_day=current_day,
+                task_id=None,
+                schedule_id=None,
+                class_id=class_id,
+                start_time=str(item["start_time"]),
+                end_time=str(item["end_time"]),
+                title=str(item.get("course") or "Scheduled class"),
+                category=_history_category(str(item.get("event_type") or "class")),
+                status="pending",
+                is_fixed_class=bool(item.get("is_fixed_class")),
+            )
+        current_day += timedelta(days=1)
+
+
 def get_weekly_classes(
     weekday: int | None = None, enabled_only: bool = True
 ) -> list[dict[str, Any]]:
@@ -819,26 +996,7 @@ def get_weekly_classes(
 
 def get_classes_for_day(day: date) -> list[dict[str, Any]]:
     with _connect() as connection:
-        rows = [
-            dict(row)
-            for row in connection.execute(
-                """
-                SELECT * FROM weekly_classes
-                WHERE enabled=1 AND (event_date IS NULL OR event_date=?)
-                ORDER BY start_time, id
-                """,
-                (day.isoformat(),),
-            )
-        ]
-    scheduled: list[dict[str, Any]] = []
-    for item in rows:
-        if item.get("event_date"):
-            if item["event_date"] == day.isoformat():
-                scheduled.append(item)
-            continue
-        if _class_matches_weekday(item, day.weekday()):
-            scheduled.append(item)
-    return scheduled
+        return _classes_for_day(connection, day)
 
 
 def add_class_note(
@@ -940,6 +1098,18 @@ def convert_note_to_task(
 def replace_schedule(items: Iterable[dict[str, Any]]) -> None:
     records = list(items)
     with _connect() as connection:
+        existing_days = [
+            date.fromisoformat(str(row["day"]))
+            for row in connection.execute(
+                """
+                SELECT DISTINCT substr(start_time, 1, 10) AS day FROM schedules
+                WHERE event_type='study' AND substr(start_time, 1, 10)<=?
+                """,
+                (date.today().isoformat(),),
+            )
+        ]
+        for day in existing_days:
+            _snapshot_history_day(connection, day)
         connection.execute("DELETE FROM schedules WHERE event_type='study'")
         connection.executemany(
             """
@@ -954,10 +1124,14 @@ def replace_schedule(items: Iterable[dict[str, Any]]) -> None:
         )
 
 
-def get_schedules(on_date: date | str | None = None) -> list[dict[str, Any]]:
+def get_schedules(
+    on_date: date | str | None = None,
+    include_done: bool = False,
+) -> list[dict[str, Any]]:
     query = """
         SELECT s.id, s.task_id, s.class_id, s.event_type, s.start_time, s.end_time,
-               s.notified, s.is_manual, t.title, t.category, t.priority, t.estimated_minutes,
+               s.notified, s.is_manual, s.checkin_status,
+               t.title, t.category, t.priority, t.estimated_minutes,
                t.deadline, t.course AS task_course, t.teacher AS task_teacher,
                t.description AS task_description,
                t.status AS task_status, c.is_fixed_class AS class_is_fixed,
@@ -966,21 +1140,332 @@ def get_schedules(on_date: date | str | None = None) -> list[dict[str, Any]]:
         LEFT JOIN tasks t ON t.id=s.task_id
         LEFT JOIN weekly_classes c ON c.id=s.class_id
     """
-    conditions = ["LOWER(COALESCE(t.status, '')) NOT IN ('done', 'completed')"]
+    conditions = []
+    if not include_done:
+        conditions.append(
+            "LOWER(COALESCE(t.status, '')) NOT IN "
+            "('done', 'completed', 'incomplete')"
+        )
     parameters: tuple[Any, ...] = ()
     if on_date is not None:
         day = on_date.isoformat() if isinstance(on_date, date) else date.fromisoformat(on_date).isoformat()
         conditions.append("substr(s.start_time, 1, 10)=?")
         parameters = (day,)
-    query += " WHERE " + " AND ".join(conditions)
+    if conditions:
+        query += " WHERE " + " AND ".join(conditions)
     query += " ORDER BY s.start_time, s.id"
     with _connect() as connection:
         return [dict(row) for row in connection.execute(query, parameters)]
 
 
+def _history_status(task_status: Any, checkin_status: Any = None) -> str:
+    normalized_task_status = str(task_status or "").casefold()
+    normalized_checkin_status = str(checkin_status or "").casefold()
+    if normalized_task_status in {"done", "completed"}:
+        return "completed"
+    if normalized_task_status == "incomplete" or normalized_checkin_status == "incomplete":
+        return "incomplete"
+    return "pending"
+
+
+def _history_category(event_type: str, task_category: str | None = None) -> str:
+    if task_category:
+        return task_category
+    return {
+        "class": "Class / Academic",
+        "study": "Study / Reading",
+        "project": "Work / Project",
+        "assignment": "Assignment / Deadline",
+        "exam": "Assignment / Deadline",
+        "entertainment": "Gaming / Entertainment",
+        "outing": "Outing / Hangout",
+        "fitness": "Fitness / Health",
+        "personal": "Personal / Daily Habit",
+    }.get(event_type, "Personal / Daily Habit")
+
+
+def _upsert_history(
+    connection: sqlite3.Connection,
+    *,
+    event_key: str,
+    occurrence_day: date,
+    task_id: int | None,
+    schedule_id: int | None,
+    class_id: int | None,
+    start_time: str | None,
+    end_time: str | None,
+    title: str,
+    category: str,
+    status: str,
+    priority: str = "",
+    course: str = "",
+    teacher: str = "",
+    location: str = "",
+    is_fixed_class: bool = False,
+) -> None:
+    now = datetime.now().isoformat(timespec="seconds")
+    connection.execute(
+        """
+        INSERT INTO task_history (
+            event_key, occurrence_date, task_id, schedule_id, class_id,
+            start_time, end_time, title, category, priority, course, teacher, location,
+            status, is_fixed_class, recorded_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(event_key) DO UPDATE SET
+            occurrence_date=excluded.occurrence_date,
+            task_id=excluded.task_id,
+            schedule_id=excluded.schedule_id,
+            class_id=excluded.class_id,
+            start_time=excluded.start_time,
+            end_time=excluded.end_time,
+            title=excluded.title,
+            category=excluded.category,
+            priority=excluded.priority,
+            course=excluded.course,
+            teacher=excluded.teacher,
+            location=excluded.location,
+            status=CASE
+                WHEN task_history.status='pending' THEN excluded.status
+                ELSE task_history.status
+            END,
+            is_fixed_class=excluded.is_fixed_class,
+            updated_at=excluded.updated_at
+        """,
+        (
+            event_key,
+            occurrence_day.isoformat(),
+            task_id,
+            schedule_id,
+            class_id,
+            start_time,
+            end_time,
+            title,
+            category,
+            priority,
+            course,
+            teacher,
+            location,
+            status,
+            int(is_fixed_class),
+            now,
+            now,
+        ),
+    )
+
+
+def _snapshot_history_day(
+    connection: sqlite3.Connection, occurrence_day: date
+) -> None:
+    day_text = occurrence_day.isoformat()
+    for item in _classes_for_day(connection, occurrence_day):
+        _upsert_history(
+            connection,
+            event_key=f"class:{item['id']}:{day_text}",
+            occurrence_day=occurrence_day,
+            task_id=None,
+            schedule_id=None,
+            class_id=int(item["id"]),
+            start_time=str(item["start_time"]),
+            end_time=str(item["end_time"]),
+            title=str(item.get("course") or "Scheduled class"),
+            category=_history_category(str(item.get("event_type") or "class")),
+            status="pending",
+            course=str(item.get("course") or ""),
+            teacher=str(item.get("teacher") or ""),
+            location=str(item.get("location") or ""),
+            is_fixed_class=bool(item.get("is_fixed_class")),
+        )
+
+    scheduled_task_ids: set[int] = set()
+    for item in connection.execute(
+        """
+        SELECT s.id, s.task_id, s.class_id, s.event_type, s.start_time, s.end_time,
+               s.checkin_status, t.title, t.category, t.status AS task_status,
+               t.priority AS task_priority, t.course AS task_course,
+               t.teacher AS task_teacher,
+               c.course AS class_course, c.teacher AS class_teacher,
+               c.location AS class_location, c.is_fixed_class AS class_is_fixed
+        FROM schedules s
+        LEFT JOIN tasks t ON t.id=s.task_id
+        LEFT JOIN weekly_classes c ON c.id=s.class_id
+        WHERE substr(s.start_time, 1, 10)=?
+        ORDER BY s.start_time, s.id
+        """,
+        (day_text,),
+    ):
+        task_id = int(item["task_id"]) if item["task_id"] is not None else None
+        if task_id is not None:
+            scheduled_task_ids.add(task_id)
+        event_type = str(item["event_type"] or "study")
+        _upsert_history(
+            connection,
+            event_key=f"schedule:{item['id']}",
+            occurrence_day=occurrence_day,
+            task_id=task_id,
+            schedule_id=int(item["id"]),
+            class_id=(
+                int(item["class_id"]) if item["class_id"] is not None else None
+            ),
+            start_time=str(item["start_time"]),
+            end_time=str(item["end_time"]),
+            title=str(item["title"] or item["class_course"] or "Scheduled task"),
+            category=_history_category(event_type, item["category"]),
+            status=_history_status(item["task_status"], item["checkin_status"]),
+            priority=str(item["task_priority"] or ""),
+            course=str(item["task_course"] or ""),
+            teacher=str(item["task_teacher"] or item["class_teacher"] or ""),
+            location=str(item["class_location"] or ""),
+            is_fixed_class=bool(item["class_is_fixed"]),
+        )
+
+    for task in connection.execute(
+        """
+        SELECT id, title, category, status, priority, course, teacher
+        FROM tasks WHERE deadline=?
+        """,
+        (day_text,),
+    ):
+        task_id = int(task["id"])
+        if task_id in scheduled_task_ids:
+            continue
+        _upsert_history(
+            connection,
+            event_key=f"task:{task_id}:{day_text}",
+            occurrence_day=occurrence_day,
+            task_id=task_id,
+            schedule_id=None,
+            class_id=None,
+            start_time=None,
+            end_time=None,
+            title=str(task["title"]),
+            category=str(task["category"] or "Personal / Daily Habit"),
+            status=_history_status(task["status"]),
+            priority=str(task["priority"] or ""),
+            course=str(task["course"] or ""),
+            teacher=str(task["teacher"] or ""),
+        )
+
+
+def get_daily_history(day: date | str) -> list[dict[str, Any]]:
+    selected_day = day if isinstance(day, date) else date.fromisoformat(day)
+    with _connect() as connection:
+        _snapshot_history_day(connection, selected_day)
+        rows = connection.execute(
+            """
+            SELECT * FROM task_history WHERE occurrence_date=?
+            ORDER BY CASE WHEN start_time IS NULL THEN 0 ELSE 1 END,
+                     start_time, title COLLATE NOCASE, id
+            """,
+            (selected_day.isoformat(),),
+        )
+        return [dict(row) for row in rows]
+
+
+def get_all_task_history() -> list[dict[str, Any]]:
+    with _connect() as connection:
+        return [
+            dict(row)
+            for row in connection.execute(
+                """
+                SELECT * FROM task_history
+                ORDER BY occurrence_date, start_time, title COLLATE NOCASE, id
+                """
+            )
+        ]
+
+
+def set_task_history_status(history_id: int, status: str) -> None:
+    if status not in {"pending", "completed", "incomplete"}:
+        raise ValueError("Invalid history status.")
+    with _connect() as connection:
+        item = connection.execute(
+            """
+            SELECT occurrence_date, task_id, schedule_id
+            FROM task_history WHERE id=?
+            """,
+            (history_id,),
+        ).fetchone()
+        if item is None:
+            raise ValueError("History entry not found.")
+        now = datetime.now().isoformat(timespec="seconds")
+        connection.execute(
+            "UPDATE task_history SET status=?, updated_at=? WHERE id=?",
+            (status, now, history_id),
+        )
+        if item["task_id"] is None or item["occurrence_date"] != date.today().isoformat():
+            return
+        task_status = {
+            "pending": "Pending",
+            "completed": "Done",
+            "incomplete": "incomplete",
+        }[status]
+        connection.execute(
+            """
+            UPDATE tasks SET status=?,
+                completed_at=CASE WHEN ?='Done' THEN COALESCE(completed_at, ?)
+                                  ELSE NULL END
+            WHERE id=?
+            """,
+            (task_status, task_status, now, item["task_id"]),
+        )
+        if item["schedule_id"] is not None:
+            checkin_status = {
+                "pending": "pending",
+                "completed": "completed",
+                "incomplete": "incomplete",
+            }[status]
+            connection.execute(
+                "UPDATE schedules SET checkin_status=? WHERE id=?",
+                (checkin_status, item["schedule_id"]),
+            )
+
+
+def set_schedule_checkin_status(schedule_id: int, status: str) -> None:
+    if status != "incomplete":
+        raise ValueError("Invalid schedule check-in status.")
+    with _connect() as connection:
+        schedule = connection.execute(
+            """
+            SELECT s.task_id, s.start_time, t.status
+            FROM schedules s JOIN tasks t ON t.id=s.task_id WHERE s.id=?
+            """,
+            (schedule_id,),
+        ).fetchone()
+        if schedule is None or str(schedule["status"]).casefold() in {
+            "done",
+            "completed",
+        }:
+            raise ValueError("Scheduled task not found.")
+        connection.execute(
+            "UPDATE schedules SET checkin_status=? WHERE id=?",
+            (status, schedule_id),
+        )
+        connection.execute(
+            "UPDATE tasks SET status='incomplete', completed_at=NULL WHERE id=?",
+            (schedule["task_id"],),
+        )
+        day = date.fromisoformat(str(schedule["start_time"])[:10])
+        _snapshot_history_day(connection, day)
+        connection.execute(
+            """
+            UPDATE task_history SET status='incomplete', updated_at=?
+            WHERE event_key=? OR schedule_id=?
+            """,
+            (
+                datetime.now().isoformat(timespec="seconds"),
+                f"schedule:{schedule_id}",
+                schedule_id,
+            ),
+        )
+
+
 def get_schedule(schedule_id: int) -> dict[str, Any] | None:
     return next(
-        (item for item in get_schedules() if int(item["id"]) == schedule_id),
+        (
+            item
+            for item in get_schedules(include_done=True)
+            if int(item["id"]) == schedule_id
+        ),
         None,
     )
 
@@ -991,8 +1476,20 @@ def update_schedule(schedule_id: int, start_time: str, end_time: str) -> None:
     if end <= start:
         raise ValueError("End time must be after start time.")
     with _connect() as connection:
+        previous = connection.execute(
+            "SELECT start_time FROM schedules WHERE id=?", (schedule_id,)
+        ).fetchone()
+        if previous is not None:
+            previous_day = date.fromisoformat(str(previous["start_time"])[:10])
+            if previous_day <= date.today():
+                _snapshot_history_day(connection, previous_day)
         cursor = connection.execute(
-            "UPDATE schedules SET start_time=?, end_time=?, notified=0, is_manual=1 WHERE id=?",
+            """
+            UPDATE schedules
+            SET start_time=?, end_time=?, notified=0, is_manual=1,
+                checkin_status='pending'
+            WHERE id=?
+            """,
             (start.isoformat(timespec="minutes"), end.isoformat(timespec="minutes"), schedule_id),
         )
         if cursor.rowcount == 0:
@@ -1008,6 +1505,7 @@ def extend_task_schedule(schedule_id: int, extra_minutes: int) -> tuple[str, str
     if str(schedule.get("task_status") or "").casefold() not in {
         "pending",
         "in progress",
+        "incomplete",
     }:
         raise ValueError("Only a pending task can be extended.")
     if schedule.get("class_is_fixed"):
@@ -1051,6 +1549,8 @@ def extend_task_schedule(schedule_id: int, extra_minutes: int) -> tuple[str, str
     new_start = candidate_start.isoformat(timespec="minutes")
     new_end = candidate_end.isoformat(timespec="minutes")
     update_schedule(schedule_id, new_start, new_end)
+    if str(schedule.get("task_status") or "").casefold() == "incomplete":
+        set_task_status(int(schedule["task_id"]), "Pending")
     return new_start, new_end
 
 
@@ -1066,6 +1566,13 @@ def link_task_to_schedule(schedule_id: int, task_id: int) -> None:
 
 def delete_schedule(schedule_id: int) -> None:
     with _connect() as connection:
+        schedule = connection.execute(
+            "SELECT start_time FROM schedules WHERE id=?", (schedule_id,)
+        ).fetchone()
+        if schedule is not None:
+            day = date.fromisoformat(str(schedule["start_time"])[:10])
+            if day <= date.today():
+                _snapshot_history_day(connection, day)
         connection.execute("DELETE FROM schedules WHERE id=?", (schedule_id,))
         connection.execute(
             "DELETE FROM alarm_state WHERE event_key=?",
@@ -1503,6 +2010,8 @@ def replace_schedule_for_day(
     records = list(items)
     day_text = day.isoformat()
     with _connect() as connection:
+        if day <= date.today():
+            _snapshot_history_day(connection, day)
         if preserve_manual:
             connection.execute(
                 """

@@ -179,7 +179,14 @@ class VoiceNotifier:
                     event_type="class" if item.get("class_id") is not None else "study",
                     detail=str(item.get("teacher") or ""),
                 )
-                self._schedule_event(event, self._lead_time(category, settings), now)
+                if task_id is not None:
+                    event["task_id"] = int(task_id)
+                lead_time = (
+                    timedelta(0)
+                    if task_id is not None and not is_fixed_class
+                    else self._lead_time(category, settings)
+                )
+                self._schedule_event(event, lead_time, now)
 
             for task in database.get_tasks(include_done=False):
                 deadline = task.get("deadline")
@@ -386,10 +393,22 @@ class VoiceNotifier:
             notification_title = f"{event['category']} deadline"
         else:
             teacher = f" with {event['detail']}" if event.get("detail") else ""
-            message = (
-                f"{greeting}your {event['title']}{teacher} starts at "
-                f"{self._display_time(str(event['start_time']))}"
-            )
+            if event.get("task_id") is not None:
+                message = (
+                    f"আশীষ, এখন তোমার {event['title']} শুরু করার সময় হয়েছে।"
+                )
+                notification_title = "Task reminder"
+            elif event["event_type"] == "class":
+                message = (
+                    f"{greeting}it is time to attend your {event['title']}{teacher}. "
+                    f"It starts at {self._display_time(str(event['start_time']))}"
+                )
+            else:
+                message = (
+                    f"{greeting}it is time to work on {event['title']}. "
+                    f"Your scheduled time starts at "
+                    f"{self._display_time(str(event['start_time']))}"
+                )
             notification_title = "Planner alarm"
 
         self._play_alarm_sound(settings.get("alarm_sound_path", ""))
@@ -568,15 +587,20 @@ class VoiceNotifier:
     @staticmethod
     def _lead_group(category: str) -> str:
         normalized = category.strip().lower()
-        if normalized == "class":
+        if normalized in {"class", "class / academic"}:
             return "class"
-        if normalized == "assignment":
+        if normalized in {"assignment", "assignment / deadline"}:
             return "assignment"
         if normalized in ("exam", "exam / deadline", "class test (ct)"):
             return "exam"
-        if normalized in ("study", "self-study"):
+        if normalized in {"study", "self-study", "study / reading"}:
             return "study"
-        if normalized in ("project / work", "project", "homework"):
+        if normalized in {
+            "project / work",
+            "work / project",
+            "project",
+            "homework",
+        }:
             return "project"
         return "personal"
 
@@ -584,13 +608,16 @@ class VoiceNotifier:
     def _class_category(item: dict[str, Any]) -> str:
         event_type = str(item.get("event_type", "class"))
         return {
-            "class": "Class",
-            "study": "Study",
-            "assignment": "Assignment",
-            "project": "Project / Work",
-            "exam": "Exam / Deadline",
-            "personal": "Personal",
-        }.get(event_type, "Class")
+            "class": "Class / Academic",
+            "study": "Study / Reading",
+            "assignment": "Assignment / Deadline",
+            "project": "Work / Project",
+            "exam": "Assignment / Deadline",
+            "entertainment": "Gaming / Entertainment",
+            "outing": "Outing / Hangout",
+            "fitness": "Fitness / Health",
+            "personal": "Personal / Daily Habit",
+        }.get(event_type, "Class / Academic")
 
     def _local_datetime(self, value: str) -> datetime:
         parsed = datetime.fromisoformat(value)
@@ -612,7 +639,7 @@ class VoiceNotifier:
             notification.notify(
                 title=title,
                 message=message,
-                app_name="Smart To-Do and Study Planner",
+                app_name="Life & Routine Planner",
                 timeout=12,
             )
         except Exception:
@@ -679,7 +706,12 @@ class VoiceNotifier:
         import pygame
 
         async def synthesize(path: str) -> None:
-            await edge_tts.Communicate(message, "en-US-AriaNeural").save(path)
+            voice = (
+                "bn-IN-TanishaaNeural"
+                if any("\u0980" <= character <= "\u09ff" for character in message)
+                else "en-US-AriaNeural"
+            )
+            await edge_tts.Communicate(message, voice).save(path)
 
         with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as audio:
             path = Path(audio.name)

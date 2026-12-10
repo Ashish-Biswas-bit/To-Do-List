@@ -117,7 +117,7 @@ class AIPlannerSettingsTests(unittest.TestCase):
         self.assertEqual(
             [call.args[0].rsplit("/", 1)[-1].split(":")[0]
              for call in post.call_args_list],
-            ["gemini-3.5-flash-lite", "gemini-3.8-flash"],
+            ["gemini-3.8-flash", "gemini-3.5-flash-lite"],
         )
 
     @patch("ai_planner.requests.post")
@@ -225,7 +225,7 @@ class AIPlannerSettingsTests(unittest.TestCase):
             post.call_args_list[1].args[0],
             ai_planner.ash_assistant.GROQ_CHAT_COMPLETIONS_URL,
         )
-        self.assertEqual(post.call_args_list[1].kwargs["timeout"], (5, 15))
+        self.assertEqual(post.call_args_list[1].kwargs["timeout"], (4, 10))
 
     @patch("ai_planner.requests.post")
     def test_schedule_generation_uses_offline_order_if_groq_is_unreachable(

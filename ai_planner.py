@@ -54,6 +54,7 @@ def _planner_local_datetime(value: str) -> datetime:
 
 def _offline_order(tasks: list[dict[str, Any]]) -> list[dict[str, Any]]:
     category_weight = {
+        "Assignment / Deadline": 5,
         "Exam": 5,
         "Exam / Deadline": 5,
         "Class Test (CT)": 4,
@@ -62,6 +63,13 @@ def _offline_order(tasks: list[dict[str, Any]]) -> list[dict[str, Any]]:
         "Study": 3,
         "Homework": 2,
         "Personal": 1,
+        "Class / Academic": 2,
+        "Study / Reading": 3,
+        "Work / Project": 3,
+        "Gaming / Entertainment": 1,
+        "Outing / Hangout": 1,
+        "Fitness / Health": 2,
+        "Personal / Daily Habit": 1,
     }
 
     def key(task: dict[str, Any]) -> tuple[int, str, int]:
@@ -77,7 +85,12 @@ def get_recommended_task(
     tasks: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any] | None:
     available = tasks if tasks is not None else database.get_tasks(include_done=False)
-    pending = [task for task in available if task.get("status") != "Done"]
+    pending = [
+        task
+        for task in available
+        if str(task.get("status") or "").casefold()
+        not in {"done", "completed", "incomplete"}
+    ]
     return _offline_order(pending)[0] if pending else None
 
 
@@ -288,7 +301,12 @@ def generate_schedule(
         raise ValueError("Study window must end after it starts on the same day.")
 
     task_list = tasks if tasks is not None else database.get_tasks(include_done=False)
-    task_list = [task for task in task_list if task.get("status") != "Done"]
+    task_list = [
+        task
+        for task in task_list
+        if str(task.get("status") or "").casefold()
+        not in {"done", "completed", "incomplete"}
+    ]
     blocks = class_blocks if class_blocks is not None else database.get_class_blocks(day)
     planner_blocks: list[dict[str, Any]] = []
     busy: list[tuple[datetime, datetime]] = []

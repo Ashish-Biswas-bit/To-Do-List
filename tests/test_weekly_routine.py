@@ -4,8 +4,9 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+import ash_assistant
 import database
-from main import StudyPlannerApp
+from main import LIFE_TIME_BLOCKS, StudyPlannerApp
 from scheduler_voice import VoiceNotifier
 
 
@@ -189,6 +190,27 @@ class WeeklyRoutineDatabaseTests(unittest.TestCase):
         self.assertEqual(schedule["task_teacher"], "Tasin Sir")
         self.assertEqual(schedule["task_description"], "Review the lecture notes")
 
+    def test_completed_and_incomplete_schedule_history_remains_visible(self) -> None:
+        start = datetime.combine(date.today(), time(18, 0))
+        task_id, schedule_id = database.create_task_with_schedule(
+            "Weekly review",
+            start.isoformat(),
+            (start + timedelta(minutes=30)).isoformat(),
+            "Study",
+        )
+
+        database.set_schedule_checkin_status(schedule_id, "incomplete")
+        incomplete = database.get_schedules(date.today(), include_done=True)[0]
+        self.assertEqual(incomplete["checkin_status"], "incomplete")
+        self.assertEqual(incomplete["task_status"], "incomplete")
+
+        database.set_task_status(task_id, "Done")
+
+        self.assertEqual(database.get_schedules(date.today()), [])
+        completed = database.get_schedules(date.today(), include_done=True)[0]
+        self.assertEqual(completed["task_status"], "Done")
+        self.assertEqual(completed["checkin_status"], "completed")
+
     def test_scheduler_drops_fixed_class_alarm_after_delete_and_reload(self) -> None:
         fixed_class = next(
             item
@@ -329,9 +351,9 @@ class WeeklyRoutineActionTests(unittest.TestCase):
         schedule = database.get_schedules(scheduled_day)[0]
         task_id = int(schedule["task_id"])
         schedule_id = int(schedule["id"])
-        self.assertIn("যোগ করেছি", add_response)
+        self.assertIn("যোগ করে দিয়েছি", add_response)
         self.assertEqual(schedule["title"], "Voice project")
-        self.assertEqual(schedule["category"], "Project / Work")
+        self.assertEqual(schedule["category"], "Work / Project")
 
         edit_response = app._execute_voice_schedule_action(
             {
@@ -358,7 +380,7 @@ class WeeklyRoutineActionTests(unittest.TestCase):
             "18:30",
         )
 
-        app._execute_voice_schedule_action(
+        cancel_response = app._execute_voice_schedule_action(
             {
                 "action": "CANCEL_SCHEDULE",
                 "target_title": "Voice project review",
@@ -369,8 +391,45 @@ class WeeklyRoutineActionTests(unittest.TestCase):
         )
 
         self.assertIsNone(database.get_schedule(schedule_id))
-        self.assertIsNotNone(database.get_task(task_id))
+        self.assertIsNone(database.get_task(task_id))
+        self.assertIn("কাজের তালিকা থেকে মুছে দিয়েছি", cancel_response)
+        database.initialize_database()
+        self.assertNotIn(
+            "Voice project",
+            [task["title"] for task in database.get_tasks(include_done=False)],
+        )
+        self.assertIsNone(database.get_schedule(schedule_id))
         self.assertEqual(app.refresh_all.call_count, 3)
+
+    def test_mixed_bangla_add_command_saves_and_confirms_exact_schedule(self) -> None:
+        utterance = (
+            "আজকে সকাল 6 টা থেকে 7 টার ভিতরে আমার একটা ক্লাস আছে "
+            "এ আই ক্লাস সেটা এড করো"
+        )
+        now = datetime(2026, 12, 11, 4, 15, tzinfo=ash_assistant.TIMEZONE)
+        with patch("ash_assistant.ask_gemini") as ask:
+            intent = ash_assistant.classify_voice_command(
+                utterance,
+                "gemini-key",
+                ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL,
+                now=now,
+            )
+
+        app = self._app()
+        response = app._execute_voice_schedule_action(intent, utterance)
+        scheduled_day = date(2026, 12, 11)
+        schedule = database.get_schedules(scheduled_day, include_done=True)[0]
+
+        self.assertEqual(intent["action"], "ADD_SCHEDULE")
+        self.assertEqual(schedule["title"], "এআই ক্লাস")
+        self.assertEqual(schedule["category"], "Class / Academic")
+        self.assertEqual(schedule["start_time"][11:16], "06:00")
+        self.assertEqual(schedule["end_time"][11:16], "07:00")
+        self.assertIn("শুক্রবার", response)
+        self.assertIn("সকাল ৬টা থেকে ৭টা", response)
+        self.assertIn("যোগ করে দিয়েছি", response)
+        app.refresh_all.assert_called_once_with()
+        ask.assert_not_called()
 
     def test_voice_completion_marks_matching_task_done_and_refreshes(self) -> None:
         target_day = date.today()
@@ -401,6 +460,92 @@ class WeeklyRoutineActionTests(unittest.TestCase):
         self.assertIn("কমপ্লিট হিসেবে মার্ক করে দিয়েছি", response)
         app.refresh_all.assert_called_once_with()
 
+    def test_weekly_task_markers_distinguish_done_incomplete_and_upcoming(self) -> None:
+        now = datetime(2026, 12, 11, 12, 0)
+        event = {
+            "record_type": "schedule",
+            "task_id": 1,
+            "task_status": "Pending",
+            "checkin_status": "pending",
+            "end_time": "2026-12-11T11:00",
+        }
+
+        self.assertEqual(
+            StudyPlannerApp._routine_completion_marker(event, now),
+            ("✗", "#DC2626"),
+        )
+        self.assertEqual(
+            StudyPlannerApp._routine_completion_marker(
+                {**event, "task_status": "Done"},
+                now,
+            ),
+            ("✓", "#16A34A"),
+        )
+        self.assertIsNone(
+            StudyPlannerApp._routine_completion_marker(
+                {**event, "end_time": "2026-12-11T13:00"},
+                now,
+            )
+        )
+
+    def test_routine_positions_events_in_six_full_day_blocks(self) -> None:
+        expected_blocks = (
+            ("00:00", "04:00", "Late Night\n12:00 AM – 04:00 AM"),
+            ("04:00", "08:00", "Early Morning\n04:00 AM – 08:00 AM"),
+            ("08:00", "12:00", "Morning\n08:00 AM – 12:00 PM"),
+            ("12:00", "16:00", "Afternoon\n12:00 PM – 04:00 PM"),
+            ("16:00", "20:00", "Evening\n04:00 PM – 08:00 PM"),
+            ("20:00", "24:00", "Night\n08:00 PM – 12:00 AM"),
+        )
+        self.assertEqual(LIFE_TIME_BLOCKS, expected_blocks)
+        expected_positions = {
+            "00:00": 0,
+            "01:30": 0,
+            "03:59": 0,
+            "04:00": 1,
+            "07:59": 1,
+            "08:00": 2,
+            "09:30": 2,
+            "11:59": 2,
+            "12:00": 3,
+            "14:30": 3,
+            "15:59": 3,
+            "16:00": 4,
+            "19:59": 4,
+            "20:00": 5,
+            "20:30": 5,
+            "23:59": 5,
+        }
+        for start, index in expected_positions.items():
+            with self.subTest(start=start):
+                position = StudyPlannerApp._routine_event_position(
+                    {"start": start, "end": start},
+                    list(range(6)),
+                    None,
+                    None,
+                    None,
+                )
+                self.assertEqual(position, (index, 1, True))
+
+    def test_empty_routine_cells_start_at_each_four_hour_block(self) -> None:
+        expected_slots = (
+            ("00:00", "00:30"),
+            ("04:00", "04:30"),
+            ("08:00", "08:30"),
+            ("12:00", "12:30"),
+            ("16:00", "16:30"),
+            ("20:00", "20:30"),
+        )
+        actual_slots = tuple(
+            StudyPlannerApp._routine_empty_slot(
+                {"start": start, "end": end, "label": label},
+                index,
+                list(range(6)),
+            )
+            for index, (start, end, label) in enumerate(LIFE_TIME_BLOCKS)
+        )
+        self.assertEqual(actual_slots, expected_slots)
+
     def test_voice_added_non_fixed_class_is_a_checkin_eligible_task(self) -> None:
         app = self._app()
         scheduled_day = date.today() + timedelta(days=2)
@@ -420,7 +565,7 @@ class WeeklyRoutineActionTests(unittest.TestCase):
 
         schedule = database.get_schedules(scheduled_day)[0]
         task = database.get_task(int(schedule["task_id"]))
-        self.assertEqual(task["category"], "Class")
+        self.assertEqual(task["category"], "Class / Academic")
         self.assertEqual(task["status"], "Pending")
         self.assertIsNone(schedule["class_id"])
         self.assertFalse(schedule["class_is_fixed"])
@@ -486,7 +631,7 @@ class WeeklyRoutineActionTests(unittest.TestCase):
         render.assert_called_once_with()
         self.assertFalse(app._weekly_refresh_in_progress)
 
-    def test_root_mousewheel_coalesces_scroll_events_for_visible_frame(self) -> None:
+    def test_root_mousewheel_scrolls_weekly_busy_cells(self) -> None:
         callbacks = []
         canvas = Mock()
 
@@ -511,8 +656,8 @@ class WeeklyRoutineActionTests(unittest.TestCase):
         scrollable = FakeScrollable()
         app = StudyPlannerApp.__new__(StudyPlannerApp)
         app._closing = False
-        app.active_page = "Dashboard"
-        app._scrollable_frames = [("Dashboard", scrollable)]
+        app.active_page = "Weekly Routine"
+        app._scrollable_frames = [("Weekly Routine", scrollable)]
         app._wheel_target = None
         app._wheel_units = 0
         app._wheel_after_id = None

@@ -1,23 +1,26 @@
-# Smart To-Do and Weekly Study Planner
+# Life & Routine Planner
 
-A Python desktop app for managing academic tasks, recurring classes, dated schedule blocks, and daily study plans. It uses a CustomTkinter interface, a local SQLite database, optional Google Gemini scheduling, and background desktop and voice reminders.
+A Python desktop app for managing classes, work, study, health, entertainment, habits, and dated schedule blocks. It uses a CustomTkinter interface, a local SQLite database, optional Google Gemini planning, and background desktop and voice reminders.
 
 ## Features
 
-- Saturday–Friday weekly timetable with color-coded days and multi-slot lab blocks.
+- Saturday–Friday weekly routine with six full-day blocks from 6:00 AM to midnight.
 - Overlapping schedule items are saved and displayed as vertically stacked, category-colored cards with independent edit and delete controls.
-- Universal schedule manager for classes, study sessions, assignments, projects, deadlines, and personal tasks, with priority and one-time, weekly, daily, or custom-day recurrence.
+- Eight lifestyle categories cover academics, study, work, deadlines, gaming, outings, fitness, and personal habits.
+- Schedule cards display exact 12-hour time ranges and completed/incomplete markers.
+- Universal schedule manager supports priority and one-time, weekly, daily, or custom-day recurrence.
+- Daily History provides date navigation, completion KPIs, chronological records, and manual status changes. SQLite stores durable occurrence snapshots independently of active tasks and schedules.
 - Assignments use a submission-date-only form and receive due-date badges plus same-day 9:00 AM and 6:00 PM reminders.
 - Schedule time controls use explicit 12-hour AM/PM selectors while SQLite retains sortable 24-hour times.
 - All-day flexible tasks can be added to the AI task planner; timed and recurring items stay as schedule blocks.
 - Separate `Add/Edit Schedule` and `All Tasks` pages, with category filters, search, task completion, and edit/delete controls.
 - Attach checklist notes to any task or class from the schedule manager.
 - Seeded fixed university classes are stored as protected records and are not overwritten by AI planning.
-- Daily AI-assisted scheduling works around classes and manually adjusted study blocks. If the API is unavailable or not configured, the planner falls back to local priority ordering.
+- The AI Smart Planner works around classes and manually adjusted blocks. If the API is unavailable or not configured, the planner falls back to local priority ordering.
 - Configurable day/hour/minute alert lead times for classes, assignments, exams, study sessions, projects, and personal tasks.
 - APScheduler rebuilds one-time reminder jobs from SQLite at startup and after item or alert-setting changes. Reminders use the `Asia/Dhaka` timezone; date-only deadlines alert at 9:00 AM, and assignment reminders retain the same-day 6:00 PM alert.
 - Stoppable alarm popups with a looping custom or generated WAV ringtone, desktop notification, edge-TTS speech, pyttsx3 fallback, and five-minute snooze.
-- Pending task schedules receive end-time Ash voice check-ins, with completion, extra-time, fixed-class protection, and manual timeout actions.
+- Task schedules alarm at their start time and receive end-time Ash voice check-ins. Completion, incomplete status, and extensions are saved to task history; manual check-in buttons remain available.
 - Hands-free Ash Assistant supports Bangla, Banglish, and English schedule queries plus voice-based schedule add, edit, and cancel commands through the configured AI provider.
 - System-tray support, dark/light/system appearance modes, task deadlines, and quick notes/sub-tasks.
 - Local persistence in `study_planner.db`; database migrations and fixed-class seeding run when the app starts.
@@ -54,7 +57,7 @@ The app schedules upcoming events from SQLite in the `Asia/Dhaka` timezone and d
 
 ## Ash voice assistant
 
-Configure Gemini, the female voice, Direct Mode, and microphone sensitivity in **Settings → Ash Assistant · Google Gemini**. The saved Groq key in **Whisper STT Key (Groq)** also enables Groq LLM backup; ElevenLabs credentials are kept in the separate **Optional Speech Services** card. Ash is enabled by default and resumes listening automatically on startup; use the **Ash: Enabled / Ash: Disabled** navbar toggle to persistently control microphone access. Say “Hey Ash” followed by your question, or pause after the wake word and ask once the chime sounds. Ash accepts Bangla, Banglish, and English schedule questions and voice commands to add, edit, or cancel schedules. It also accepts Bangla phonetic wake-word variants and remains ready for follow-up questions for 15 seconds after replying. Speech is captured as 16 kHz audio and recognized with Google’s `en-US`/`bn-BD` service, with optional Groq Whisper and local PocketSphinx fallbacks. Online recognition requires internet access; install PocketSphinx separately to enable offline recognition. Normal silence or unintelligible audio does not display a toast. Schedule questions use the current Asia/Dhaka schedule and nearby assignment/exam deadlines. Replies are shown in a dismissible card and spoken through the same female-voice pipeline, including error announcements.
+Configure Gemini, the female voice, Direct Mode, and microphone sensitivity in **Settings → Ash Assistant · Google Gemini**. The saved Groq key in **Whisper STT Key (Groq)** also enables Groq LLM backup; ElevenLabs credentials are kept in the separate **Optional Speech Services** card. Ash is enabled by default and resumes listening automatically on startup; use the **Ash: Enabled / Ash: Disabled** navbar toggle to persistently control microphone access. Say “Hey Ash” followed by your question, or pause after the wake word and ask once the chime sounds. Ash accepts Bangla, Banglish, and English schedule questions and voice commands to add, edit, or cancel schedules. It can also answer specific saved-task and completion-history questions from all dated SQLite records. Speech is captured as 16 kHz audio and recognized with Google’s `en-US`/`bn-BD` service, with optional Groq Whisper and local PocketSphinx fallbacks. Online recognition requires internet access; install PocketSphinx separately to enable offline recognition. Normal silence or unintelligible audio does not display a toast. Replies are shown in a dismissible card and spoken through the same female-voice pipeline.
 
 ## Project modules
 
