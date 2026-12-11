@@ -340,6 +340,76 @@ class AshAssistantTests(unittest.TestCase):
         )
         self.assertIsNone(ash_assistant.extract_target_date("How are you?", now))
 
+    def test_target_date_extractor_resolves_bangla_ordinal_dates(self) -> None:
+        now = datetime(2026, 12, 11, 9, 0, tzinfo=ZoneInfo("Asia/Dhaka"))
+        for question in (
+            "5 শে ডিসেম্বর",
+            "৫শে ডিসেম্বর",
+            "৫ই ডিসেম্বর",
+        ):
+            with self.subTest(question=question):
+                self.assertEqual(
+                    ash_assistant.extract_target_date(question, now),
+                    date(2026, 12, 5),
+                )
+        for question, expected in (
+            ("১লা", date(2027, 1, 1)),
+            ("২রা", date(2027, 1, 2)),
+            ("৩রা", date(2027, 1, 3)),
+            ("৪ঠা", date(2027, 1, 4)),
+        ):
+            with self.subTest(question=question):
+                self.assertEqual(
+                    ash_assistant.extract_target_date(question, now),
+                    expected,
+                )
+
+    def test_past_target_date_includes_weekly_and_exact_one_time_classes(
+        self,
+    ) -> None:
+        now = datetime(2026, 12, 11, 9, 0, tzinfo=ZoneInfo("Asia/Dhaka"))
+        target_day = ash_assistant.extract_target_date(
+            "5 শে ডিসেম্বরের ক্লাস",
+            now,
+        )
+        self.assertEqual(target_day, date(2026, 12, 5))
+        if target_day is None:
+            self.fail("Bangla ordinal date was not resolved.")
+
+        database.add_weekly_class(
+            "One-time Saturday review",
+            "Teacher One",
+            "Room 1",
+            target_day.weekday(),
+            "12:00",
+            "12:30",
+            specific_date=target_day,
+            recurrence="once",
+        )
+        database.add_weekly_class(
+            "One-time Sunday review",
+            "Teacher Two",
+            "Room 2",
+            6,
+            "12:00",
+            "12:30",
+            specific_date=date(2026, 12, 6),
+            recurrence="once",
+        )
+
+        events, _ = ash_assistant._local_schedule_events(target_day)
+        event_titles = [event["title"] for event in events]
+        self.assertIn("Computer Vision and Image Processing", event_titles)
+        self.assertIn("Artificial Intelligence", event_titles)
+        self.assertIn("One-time Saturday review", event_titles)
+        self.assertNotIn("One-time Sunday review", event_titles)
+
+        target_context = ash_assistant._build_target_date_context(target_day)
+        self.assertIn("Computer Vision and Image Processing", target_context)
+        self.assertIn("Artificial Intelligence", target_context)
+        self.assertIn("One-time Saturday review", target_context)
+        self.assertNotIn("One-time Sunday review", target_context)
+
     def test_checkin_reply_and_duration_parsers_cover_bangla_and_english(self) -> None:
         self.assertIs(ash_assistant.classify_task_completion("হ্যাঁ, হয়ে গেছে"), True)
         self.assertIs(ash_assistant.classify_task_completion("না, শেষ হয়নি"), False)
@@ -447,6 +517,55 @@ class AshAssistantTests(unittest.TestCase):
         self.assertIn("Math Practice", lookup_answer)
         self.assertIn("ডাটাবেজে আছে", lookup_answer)
         self.assertIn("অসম্পূর্ণ", lookup_answer)
+
+    def test_task_lookup_reports_the_actual_weekday_and_spoken_time(self) -> None:
+        answer = ash_assistant.build_local_voice_answer(
+            "১০:২০ থেকে ১১:১০ পর্যন্ত আর্টিফিশিয়াল ইন্টেলিজেন্স আছে?",
+            datetime(2026, 12, 11, 9, 0, tzinfo=ZoneInfo("Asia/Dhaka")),
+        )
+
+        self.assertIn("না, আজ শুক্রবার", answer)
+        self.assertIn("প্রতি শনিবার", answer)
+        self.assertIn(
+            "সকাল দশটা বিশ মিনিট থেকে এগারোটা দশ মিনিট",
+            answer,
+        )
+        self.assertNotIn("১০:২০", answer)
+        self.assertNotIn("১১:১০", answer)
+
+    def test_task_lookup_confirms_a_class_scheduled_for_today(self) -> None:
+        today = date(2026, 12, 11)
+        database.add_weekly_class(
+            "Compiler Design",
+            "Teacher",
+            "",
+            today.weekday(),
+            "10:20",
+            "11:10",
+        )
+
+        answer = ash_assistant.build_local_voice_answer(
+            "10:20 থেকে 11:10 পর্যন্ত Compiler Design আছে?",
+            datetime.combine(today, time(9, 0), tzinfo=ZoneInfo("Asia/Dhaka")),
+        )
+
+        self.assertIn("হ্যাঁ, আজ শুক্রবার", answer)
+        self.assertNotIn("না, আজ শুক্রবার", answer)
+
+    def test_generic_class_presence_question_is_not_a_named_task_lookup(self) -> None:
+        self.assertFalse(
+            ash_assistant._is_specific_task_lookup_question(
+                "আজকে আমার ক্লাস আছে?"
+            )
+        )
+        self.assertFalse(
+            ash_assistant._is_specific_task_lookup_question("ক্লাস আছে কি?")
+        )
+        self.assertTrue(
+            ash_assistant._is_specific_task_lookup_question(
+                "আর্টিফিশিয়াল ইন্টেলিজেন্স আছে?"
+            )
+        )
 
     def test_voice_classifier_sends_complete_history_inventory_to_gemini(self) -> None:
         target_day = date(2026, 12, 1)
@@ -2190,9 +2309,9 @@ class AshAssistantTests(unittest.TestCase):
             "আর্টিফিশিয়াল ইন্টেলিজেন্স",
             "এ আই",
             "কম্পাইলার ডিজাইন",
-            "সকাল ১০টা ২০ মিনিট",
-            "দুপুর ১টা ৪০ মিনিট",
-            "বিকেল ৪টা থেকে ৪টা ৩০ মিনিট",
+            "সকাল দশটা ২০ মিনিট",
+            "দুপুর একটা ৪০ মিনিট",
+            "বিকেল চারটে থেকে চারটে ৩০ মিনিট",
             "ম্যাম",
             "স্যার",
             "অ্যাসাইনমেন্ট",
@@ -2228,13 +2347,44 @@ class AshAssistantTests(unittest.TestCase):
             "আজকের সময় ১৬:০০–১৬:৩০, ০৮:০০–২২:০০, "
             "এবং 09:30-12:10।"
         )
-        self.assertIn("বিকেল ৪টা থেকে ৪টা ৩০ মিনিট", bangla_ranges)
-        self.assertIn("সকাল ৮টা থেকে রাত ১০টা", bangla_ranges)
+        self.assertIn("বিকেল চারটে থেকে চারটে ৩০ মিনিট", bangla_ranges)
+        self.assertIn("সকাল আটটা থেকে রাত দশটা", bangla_ranges)
         self.assertIn(
-            "সকাল ৯টা ৩০ মিনিট থেকে দুপুর ১২টা ১০ মিনিট",
+            "সকাল নয়টা ৩০ মিনিট থেকে দুপুর বারোটা ১০ মিনিট",
             bangla_ranges,
         )
         self.assertNotRegex(bangla_ranges, r"[:\-–—()]")
+        for source, expected in (
+            ("১টা", "একটা"),
+            ("২টা", "দুটো"),
+            ("৩টা", "তিনটে"),
+            ("৪টা", "চারটে"),
+            ("৫টা", "পাঁচটা"),
+            ("৬টা", "ছয়টা"),
+            ("৭টা", "সাতটা"),
+            ("৮টা", "আটটা"),
+            ("৯টা", "নয়টা"),
+            ("১০টা", "দশটা"),
+            ("১১টা", "এগারোটা"),
+            ("১২টা", "বারোটা"),
+            ("৯টার", "নয়টার"),
+        ):
+            with self.subTest(source=source):
+                self.assertIn(
+                    expected,
+                    ash_assistant.prepare_text_for_tts(source),
+                )
+        for source in ("সকাল 09:30 AM", "সকাল ৯:৩০"):
+            with self.subTest(source=source):
+                spoken = ash_assistant.prepare_text_for_tts(source)
+                self.assertIn("সকাল নয়টা ৩০ মিনিট", spoken)
+                self.assertNotIn("সকাল সকাল", spoken)
+        ui_text = ash_assistant.prepare_text_for_tts(
+            "সকাল 09:30 AM",
+            spoken_hour_words=False,
+        )
+        self.assertIn("সকাল ৯টা ৩০ মিনিট", ui_text)
+        self.assertNotIn("নয়টা", ui_text)
 
     def test_edge_tts_receives_clean_text_and_valid_voice(self) -> None:
         requests: list[tuple[str, str, dict[str, str]]] = []
@@ -2268,7 +2418,7 @@ class AshAssistantTests(unittest.TestCase):
         self.assertEqual(len(requests), 1)
         speech_text, voice, options = requests[0]
         self.assertIn("মেশিন লার্নিং", speech_text)
-        self.assertIn("সকাল ১০টা ২০ মিনিট", speech_text)
+        self.assertIn("সকাল দশটা ২০ মিনিট", speech_text)
         self.assertEqual(voice, ash_assistant.VOICE_NABANITA)
         self.assertEqual(options, {"rate": "-6%", "pitch": "+5Hz"})
 

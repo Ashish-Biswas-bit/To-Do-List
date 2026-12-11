@@ -15,6 +15,7 @@ from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
 import database
+from app_paths import resource_path
 from ash_assistant import select_female_pyttsx3_voice
 from time_utils import format_time_12h
 
@@ -58,6 +59,10 @@ class VoiceNotifier:
         )
         self._fallback_alarm_path = Path(self._fallback_directory.name) / "alarm.wav"
         self._create_fallback_alarm()
+        bundled_alarm = resource_path(Path("assets") / "alarm.wav")
+        self._builtin_alarm_path = (
+            bundled_alarm if bundled_alarm.is_file() else self._fallback_alarm_path
+        )
 
     def start(self) -> None:
         if self.scheduler is not None and self.scheduler.running:
@@ -656,12 +661,12 @@ class VoiceNotifier:
             if alarm_path is None or not alarm_path.is_file():
                 if chosen_path:
                     LOGGER.warning("Alarm sound file is unavailable; using built-in alarm.")
-                alarm_path = self._fallback_alarm_path
+                alarm_path = self._builtin_alarm_path
             try:
                 pygame.mixer.music.load(str(alarm_path))
             except Exception:
                 LOGGER.exception("Custom alarm sound could not be loaded; using fallback.")
-                pygame.mixer.music.load(str(self._fallback_alarm_path))
+                pygame.mixer.music.load(str(self._builtin_alarm_path))
             pygame.mixer.music.play(loops=-1)
         except Exception:
             LOGGER.exception("Could not start alarm sound.")

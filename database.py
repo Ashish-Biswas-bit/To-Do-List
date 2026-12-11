@@ -3,14 +3,22 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
+import sys
+import tempfile
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Iterable
 
+from app_paths import user_data_dir
 from time_utils import format_time_12h as _format_time_12h
 
-DB_PATH = Path(__file__).with_name("study_planner.db")
+APP_DATA_DIR = user_data_dir()
+DB_PATH = APP_DATA_DIR / "study_planner.db"
+_DEFAULT_DB_PATH = DB_PATH
 CATEGORIES = (
     "Class / Academic",
     "Study / Reading",
@@ -130,14 +138,65 @@ def recurrence_label(recurrence: str | None) -> str:
     return RECURRENCE_LABELS[normalize_recurrence(recurrence)]
 
 
-def _connect() -> sqlite3.Connection:
+def _legacy_database_candidates() -> tuple[Path, ...]:
+    if getattr(sys, "frozen", False):
+        return (Path(sys.executable).resolve().parent / "study_planner.db",)
+    return (Path(__file__).resolve().with_name("study_planner.db"),)
+
+
+def _migrate_legacy_database() -> None:
+    if DB_PATH != _DEFAULT_DB_PATH or DB_PATH.exists():
+        return
+    legacy_path = next(
+        (
+            candidate
+            for candidate in _legacy_database_candidates()
+            if candidate.is_file() and candidate.resolve() != DB_PATH.resolve()
+        ),
+        None,
+    )
+    if legacy_path is None:
+        return
+
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        prefix=".studyflow-db-",
+        suffix=".sqlite",
+        dir=DB_PATH.parent,
+        delete=False,
+    ) as staged_file:
+        staged_path = Path(staged_file.name)
+
+    try:
+        with (
+            closing(sqlite3.connect(legacy_path, timeout=15)) as source,
+            closing(sqlite3.connect(staged_path, timeout=15)) as destination,
+        ):
+            source.backup(destination)
+        os.replace(staged_path, DB_PATH)
+    finally:
+        if staged_path.exists():
+            staged_path.unlink()
+
+
+@contextmanager
+def _connect() -> Iterator[sqlite3.Connection]:
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(DB_PATH, timeout=15)
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
-    return connection
+    try:
+        yield connection
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
 
 
 def initialize_database() -> None:
+    _migrate_legacy_database()
     with _connect() as connection:
         connection.execute("PRAGMA journal_mode = WAL")
         connection.execute(

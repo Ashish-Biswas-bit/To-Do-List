@@ -1,4 +1,4 @@
-# Life & Routine Planner
+# StudyFlow
 
 A Python desktop app for managing classes, work, study, health, entertainment, habits, and dated schedule blocks. It uses a CustomTkinter interface, a local SQLite database, optional Google Gemini planning, and background desktop and voice reminders.
 
@@ -23,7 +23,7 @@ A Python desktop app for managing classes, work, study, health, entertainment, h
 - Task schedules alarm at their start time and receive end-time Ash voice check-ins. Completion, incomplete status, and extensions are saved to task history; manual check-in buttons remain available.
 - Hands-free Ash Assistant supports Bangla, Banglish, and English schedule queries plus voice-based schedule add, edit, and cancel commands through the configured AI provider.
 - System-tray support, dark/light/system appearance modes, task deadlines, and quick notes/sub-tasks.
-- Local persistence in `study_planner.db`; database migrations and fixed-class seeding run when the app starts.
+- Persistent `%APPDATA%\StudyFlow` storage; database migrations and fixed-class seeding run when the app starts.
 
 ## Requirements
 
@@ -45,7 +45,18 @@ python -m pip install -r requirements.txt
 python main.py
 ```
 
-The app creates or migrates `study_planner.db` beside the Python files and writes runtime logs to `study_planner.log`. Existing database records are retained during migration.
+On Windows, the app stores its database and runtime log in `%APPDATA%\StudyFlow`. On first startup, it copies an existing source-folder database into the persistent data directory with SQLite's backup API, preserving existing records before applying the normal schema migrations. Bundled read-only assets are resolved from the PyInstaller bundle; user data remains outside the executable.
+
+## Build a Windows executable
+
+Use a patched Python 3.10 release or newer, install the build dependencies, and run the helper from the project root. (The original Python 3.10.0 release has a bytecode-analysis issue with the current assistant module.)
+
+```powershell
+python -m pip install -r requirements-build.txt
+python build_exe.py
+```
+
+The helper creates `dist\StudyFlow-v1.0.0.exe` using PyInstaller's one-file, windowed mode. Optional bundled icons and alarm audio can be placed in `assets\studyflow.ico` and `assets\alarm.wav`.
 
 ## Optional AI scheduling
 

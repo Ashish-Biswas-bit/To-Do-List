@@ -5606,3 +5606,95 @@ RuntimeError: The AI returned an invalid voice action.
 2026-12-11 17:21:00,956 WARNING ash_assistant: Ash transcription failed (RuntimeError): Speech recognition service failed: RuntimeError: Groq STT returned a rejected script/noise/repetition transcript.
 2026-12-11 17:21:19,183 INFO apscheduler.scheduler: Removed job planner-alarm:class:1:2026-12-17T09-45+06-00
 2026-12-11 17:21:26,715 WARNING ash_assistant: edge-TTS speech timed out; trying Google Translate TTS.
+2026-12-11 20:34:46,169 INFO apscheduler.scheduler: Scheduler started
+2026-12-11 20:34:46,182 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 20:34:46,186 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 20:34:46,189 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 20:34:46,191 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 20:34:46,194 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 20:34:46,198 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 20:34:46,200 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 20:34:46,204 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 20:34:46,208 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 20:34:46,211 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 20:34:46,214 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 20:34:46,216 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 20:35:12,406 INFO ash_assistant: Google Gemini answered using model gemini-3.5-flash-lite
+2026-12-11 20:35:18,254 WARNING ash_assistant: edge-TTS speech timed out; trying Google Translate TTS.
+2026-12-11 20:35:46,461 INFO ash_assistant: Google Gemini answered using model gemini-3.5-flash-lite
+2026-12-11 20:35:47,885 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_task_checkin" to job store "default"
+2026-12-11 20:35:47,887 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 20:36:47,872 INFO ash_assistant: Google Gemini answered using model gemini-3.5-flash-lite
+2026-12-11 20:37:11,684 INFO ash_assistant: Google Gemini answered using model gemini-3.5-flash-lite
+2026-12-11 20:37:16,986 WARNING ash_assistant: edge-TTS speech timed out; trying Google Translate TTS.
+2026-12-11 20:38:07,550 WARNING ash_assistant: Google Gemini request failed: ReadTimeout: HTTPSConnectionPool(host='generativelanguage.googleapis.com', port=443): Read timed out. (read timeout=8)
+2026-12-11 20:38:07,553 WARNING ash_assistant: Google Gemini unavailable; trying Groq fallback: No Google Gemini model could answer. Last result: ReadTimeout: HTTPSConnectionPool(host='generativelanguage.googleapis.com', port=443): Read timed out. (read timeout=8)
+2026-12-11 20:38:07,782 WARNING ash_assistant: Groq chat fallback failed: Groq returned HTTP 404.
+2026-12-11 20:38:07,784 WARNING ash_assistant: Gemini and Groq are unavailable; using local schedule fallback. No Google Gemini model could answer. Last result: ReadTimeout: HTTPSConnectionPool(host='generativelanguage.googleapis.com', port=443): Read timed out. (read timeout=8)
+2026-12-11 20:38:13,090 WARNING ash_assistant: edge-TTS speech timed out; trying Google Translate TTS.
+2026-12-11 20:40:00,002 INFO apscheduler.executors.default: Running job "VoiceNotifier._fire_alert (trigger: date[2026-12-11 20:40:00 +06], next run at: 2026-12-11 20:40:00 +06)" (scheduled at 2026-12-11 20:40:00+06:00)
+2026-12-11 20:40:00,002 INFO apscheduler.scheduler: Removed job planner-alarm:schedule:50:2026-12-11T20-40+06-00
+2026-12-11 20:40:00,040 INFO apscheduler.executors.default: Job "VoiceNotifier._fire_alert (trigger: date[2026-12-11 20:40:00 +06], next run at: 2026-12-11 20:40:00 +06)" executed successfully
+2026-12-11 20:42:25,813 WARNING ash_assistant: Groq STT request failed (RuntimeError): Groq STT returned an empty transcript.
+2026-12-11 20:42:25,819 WARNING ash_assistant: Ash transcription failed (RuntimeError): Speech recognition service failed: RuntimeError: Groq STT returned an empty transcript.
+2026-12-11 20:42:36,610 INFO ash_assistant: Google Gemini answered using model gemini-3.5-flash-lite
+2026-12-11 20:42:41,900 WARNING ash_assistant: edge-TTS speech timed out; trying Google Translate TTS.
+2026-12-11 20:45:00,000 INFO apscheduler.scheduler: Removed job planner-checkin:schedule:50
+2026-12-11 20:45:00,001 INFO apscheduler.executors.default: Running job "VoiceNotifier._fire_task_checkin (trigger: date[2026-12-11 20:45:00 +06], next run at: 2026-12-11 20:45:00 +06)" (scheduled at 2026-12-11 20:45:00+06:00)
+2026-12-11 20:45:00,008 INFO apscheduler.executors.default: Job "VoiceNotifier._fire_task_checkin (trigger: date[2026-12-11 20:45:00 +06], next run at: 2026-12-11 20:45:00 +06)" executed successfully
+2026-12-11 20:45:05,351 WARNING ash_assistant: edge-TTS speech timed out; trying Google Translate TTS.
+2026-12-11 21:04:05,494 INFO apscheduler.scheduler: Scheduler started
+2026-12-11 21:04:05,506 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 21:04:05,509 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 21:04:05,513 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 21:04:05,515 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 21:04:05,518 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 21:04:05,522 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 21:04:05,525 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 21:04:05,527 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 21:04:05,531 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 21:04:05,534 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 21:04:05,537 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 21:04:05,539 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 21:04:52,485 INFO ash_assistant: Google Gemini answered using model gemini-3.5-flash-lite
+2026-12-11 21:04:58,082 WARNING ash_assistant: edge-TTS speech timed out; trying Google Translate TTS.
+2026-12-11 21:05:54,538 INFO ash_assistant: Google Gemini answered using model gemini-3.5-flash-lite
+2026-12-11 21:05:59,849 WARNING ash_assistant: edge-TTS speech timed out; trying Google Translate TTS.
+2026-12-11 21:07:34,988 INFO ash_assistant: Google Gemini answered using model gemini-3.5-flash-lite
+2026-12-11 21:56:34,921 INFO apscheduler.scheduler: Scheduler started
+2026-12-11 21:56:34,934 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 21:56:34,937 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 21:56:34,940 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 21:56:34,944 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 21:56:34,947 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 21:56:34,951 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 21:56:34,954 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 21:56:34,957 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 21:56:34,962 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 21:56:34,964 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 21:56:34,969 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 21:56:34,972 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 21:59:03,029 INFO ash_assistant: Google Gemini answered using model gemini-3.5-flash-lite
+2026-12-11 21:59:03,031 ERROR __main__: Ash could not answer the voice question.
+Traceback (most recent call last):
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 1267, in classify_voice_command
+    payload = json.loads(response)
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\json\__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\json\decoder.py", line 340, in decode
+    raise JSONDecodeError("Extra data", s, end)
+json.decoder.JSONDecodeError: Extra data: line 1 column 134 (char 133)
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "E:\My Totel Project\To-Do-List\main.py", line 4424, in _answer_voice_question
+    intent = ash_assistant.classify_voice_command(
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 1269, in classify_voice_command
+    raise RuntimeError("The AI returned an invalid voice action.") from exc
+RuntimeError: The AI returned an invalid voice action.
+2026-12-11 22:00:43,171 WARNING ash_assistant: Google Gemini model fallback: HTTP 503 UNAVAILABLE from gemini-3.5-flash-lite: This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.
+2026-12-11 22:00:43,172 WARNING ash_assistant: Google Gemini unavailable; trying Groq fallback: No Google Gemini model could answer. Last result: HTTP 503 UNAVAILABLE from gemini-3.5-flash-lite: This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.
+2026-12-11 22:00:43,314 WARNING ash_assistant: Groq chat fallback failed: Groq returned HTTP 404.
+2026-12-11 22:00:43,318 WARNING ash_assistant: Gemini and Groq are unavailable; using local schedule fallback. No Google Gemini model could answer. Last result: HTTP 503 UNAVAILABLE from gemini-3.5-flash-lite: This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.
+2026-12-11 22:00:48,661 WARNING ash_assistant: edge-TTS speech timed out; trying Google Translate TTS.

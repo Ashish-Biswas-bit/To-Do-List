@@ -6,10 +6,12 @@ import asyncio
 import calendar as month_calendar
 import logging
 import os
+import re
 import sys
 import threading
 import tkinter as tk
 import traceback
+import webbrowser
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -18,11 +20,13 @@ from typing import Any, Protocol
 
 import customtkinter as ctk
 import pystray
+import requests
 from PIL import Image, ImageDraw
 from tkcalendar import Calendar, DateEntry
 
 import ai_planner
 import ash_assistant
+from app_paths import resource_path
 import database
 from ui_components import (
     CATEGORY_COLORS,
@@ -35,12 +39,13 @@ from ui_components import (
 )
 from scheduler_voice import VoiceNotifier
 from time_utils import format_time_12h
+from version import APP_NAME, APP_VERSION, GITHUB_REPO
 
 if sys.platform == "win32":
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
 
-APP_TITLE = "Life & Routine Planner"
+APP_TITLE = APP_NAME
 PAGE_NAMES = (
     "Weekly Routine",
     "Dashboard",
@@ -52,6 +57,43 @@ PAGE_NAMES = (
 )
 LOGGER = logging.getLogger(__name__)
 CARD_SURFACE = ("#F8FAFC", "#1E293B")
+
+
+def _version_tuple(value: str) -> tuple[int, int, int]:
+    normalized = value.strip()
+    if normalized[:1].casefold() == "v":
+        normalized = normalized[1:]
+    normalized = normalized.split("+", maxsplit=1)[0].split("-", maxsplit=1)[0]
+    parts = normalized.split(".")
+    if len(parts) != 3 or any(not part.isdecimal() for part in parts):
+        raise ValueError(f"Invalid release version: {value!r}")
+    return int(parts[0]), int(parts[1]), int(parts[2])
+
+
+def _fetch_latest_release() -> tuple[str, str]:
+    response = requests.get(
+        f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest",
+        headers={
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+        },
+        timeout=(5, 15),
+    )
+    response.raise_for_status()
+    payload = response.json()
+    if not isinstance(payload, dict):
+        raise ValueError("GitHub returned an invalid release response.")
+    tag_name = payload.get("tag_name")
+    release_url = payload.get("html_url")
+    if not isinstance(tag_name, str) or not tag_name.strip():
+        raise ValueError("The latest GitHub release has no tag name.")
+    expected_prefix = f"https://github.com/{GITHUB_REPO}/releases/"
+    if not isinstance(release_url, str) or not release_url.startswith(
+        expected_prefix
+    ):
+        raise ValueError("The latest GitHub release has an invalid page URL.")
+    _version_tuple(tag_name)
+    return tag_name, release_url
 
 
 class _TrayIcon(Protocol):
@@ -226,6 +268,10 @@ class StudyPlannerApp:
         self.root.title(APP_TITLE)
         self.root.geometry("1360x720")
         self.root.minsize(1000, 640)
+        if sys.platform == "win32":
+            app_icon = resource_path(Path("assets") / "studyflow.ico")
+            if app_icon.is_file():
+                self.root.iconbitmap(default=str(app_icon))
         self.root.protocol("WM_DELETE_WINDOW", self.hide_to_tray)
         self.root.bind("<Unmap>", self._on_minimize)
         self.executor = ThreadPoolExecutor(max_workers=3, thread_name_prefix="study-planner")
@@ -323,8 +369,11 @@ class StudyPlannerApp:
     def _build_shell(self) -> None:
         self.page_background = self.root.cget("fg_color")
         self.root.grid_rowconfigure(0, weight=1)
+        self.root.grid_columnconfigure(0, weight=0, minsize=195)
         self.root.grid_columnconfigure(1, weight=1)
         self.sidebar = Sidebar(self.root, self.navigate)
+        self.sidebar.configure(width=195)
+        self.sidebar.grid_propagate(False)
         self.sidebar.grid(row=0, column=0, sticky="ns")
         self.main_area = ctk.CTkFrame(self.root, corner_radius=0, fg_color="transparent")
         self.main_area.grid(row=0, column=1, sticky="nsew")
@@ -1386,9 +1435,39 @@ class StudyPlannerApp:
         self.settings_scroll = settings_content
         self._register_scrollable_frame("Settings", settings_content)
         page = settings_content
-        create_page_header(
+        settings_header = create_page_header(
             page, "Settings", "Tune reminders, your planning window, and appearance."
-        ).grid(row=0, column=0, sticky="ew", pady=(1, 15))
+        )
+        settings_header.grid(row=0, column=0, sticky="ew", pady=(1, 15))
+        ctk.CTkLabel(
+            settings_header,
+            text=f"v{APP_VERSION}",
+            text_color=("gray48", "gray62"),
+            font=ctk.CTkFont(size=10),
+        ).pack(anchor="w", pady=(5, 0))
+        update_controls = ctk.CTkFrame(settings_header, fg_color="transparent")
+        update_controls.place(relx=1.0, rely=0.0, anchor="ne")
+        self.update_status_label = ctk.CTkLabel(
+            update_controls,
+            text=f"Current version: v{APP_VERSION}",
+            text_color=("gray48", "gray62"),
+            font=ctk.CTkFont(size=11),
+        )
+        self.update_status_label.pack(side="left", padx=(0, 10))
+        self.check_updates_button = ctk.CTkButton(
+            update_controls,
+            text="Check for Updates",
+            width=142,
+            command=self._check_for_updates,
+        )
+        self.check_updates_button.pack(side="left")
+        self.open_release_button = ctk.CTkButton(
+            update_controls,
+            text="View Release",
+            width=105,
+            command=self._open_release_page,
+        )
+        self._latest_release_url: str | None = None
         alerts = create_card(page)
         alerts.grid(row=1, column=0, sticky="ew", pady=(0, 12))
         ctk.CTkLabel(
@@ -1631,6 +1710,65 @@ class StudyPlannerApp:
         ctk.CTkButton(page, text="Save settings", command=self.save_settings).grid(
             row=5, column=0, sticky="w", pady=5
         )
+
+    def _check_for_updates(self) -> None:
+        self.check_updates_button.configure(state="disabled")
+        self.open_release_button.pack_forget()
+        self.update_status_label.configure(text="Checking GitHub Releases…")
+        future = self.executor.submit(_fetch_latest_release)
+        future.add_done_callback(self._complete_update_check)
+
+    def _complete_update_check(self, future: Future[tuple[str, str]]) -> None:
+        try:
+            tag_name, release_url = future.result()
+            latest = _version_tuple(tag_name)
+            current = _version_tuple(APP_VERSION)
+        except (requests.RequestException, ValueError) as exc:
+            LOGGER.warning("Could not check for StudyFlow updates: %s", exc)
+            self._run_on_ui_thread(
+                lambda message=str(exc): self._show_update_result(error=message)
+            )
+            return
+
+        self._run_on_ui_thread(
+            lambda: self._show_update_result(
+                tag_name=tag_name,
+                release_url=release_url,
+                is_newer=latest > current,
+            )
+        )
+
+    def _show_update_result(
+        self,
+        *,
+        tag_name: str | None = None,
+        release_url: str | None = None,
+        is_newer: bool = False,
+        error: str | None = None,
+    ) -> None:
+        self.check_updates_button.configure(state="normal")
+        if error is not None:
+            self.update_status_label.configure(text=f"Update check failed: {error}")
+            return
+        if tag_name is None:
+            raise ValueError("A release tag is required for an update result.")
+        if is_newer:
+            self._latest_release_url = release_url
+            self.update_status_label.configure(text=f"New version available: {tag_name}")
+            self.open_release_button.pack(side="left")
+        else:
+            self._latest_release_url = None
+            self.update_status_label.configure(
+                text=f"You’re up to date (v{APP_VERSION})."
+            )
+
+    def _open_release_page(self) -> None:
+        if self._latest_release_url is None:
+            raise RuntimeError("No verified StudyFlow release URL is available.")
+        if not webbrowser.open(self._latest_release_url):
+            self.update_status_label.configure(
+                text="Could not open the release page in your browser."
+            )
 
     def _choose_alarm_sound(self) -> None:
         selected = filedialog.askopenfilename(
@@ -2431,7 +2569,7 @@ class StudyPlannerApp:
         available_width = max(320, canvas_width)
         column_width = max(
             1,
-            (available_width - 95 - (len(columns) + 1) * 6) / len(columns),
+            (available_width - 95 - (len(columns) + 1) * 4) / len(columns),
         )
         grid_width = int(available_width)
         self.weekly_canvas.itemconfigure(
@@ -2444,12 +2582,12 @@ class StudyPlannerApp:
             text="DAY",
             font=ctk.CTkFont(size=10, weight="bold"),
             text_color=("gray45", "gray65"),
-        ).grid(row=0, column=0, sticky="nsew", padx=3, pady=2)
+        ).grid(row=0, column=0, sticky="nsew", padx=2, pady=2)
         for index, column in enumerate(columns, start=1):
             self.weekly_grid.grid_columnconfigure(
                 index,
                 weight=1,
-                uniform="col",
+                uniform="slot",
                 minsize=0,
             )
             ctk.CTkLabel(
@@ -2460,7 +2598,7 @@ class StudyPlannerApp:
                 height=36,
                 wraplength=95,
                 justify="center",
-            ).grid(row=0, column=index, sticky="nsew", padx=3, pady=2)
+            ).grid(row=0, column=index, sticky="nsew", padx=2, pady=2)
 
         for day_index, (day, events) in enumerate(zip(days, events_by_day), start=1):
             day_name = day.strftime("%A")
@@ -2468,7 +2606,7 @@ class StudyPlannerApp:
             ctk.CTkLabel(
                 self.weekly_grid,
                 text=f"▣ {day_name.upper()}\n{day.strftime('%b %d')}",
-                width=110,
+                width=95,
                 height=42,
                 corner_radius=8,
                 fg_color=accent,
@@ -2481,7 +2619,7 @@ class StudyPlannerApp:
                 row=day_index,
                 column=0,
                 sticky="nsew",
-                padx=3,
+                padx=2,
                 pady=2,
             )
 
@@ -2514,12 +2652,8 @@ class StudyPlannerApp:
                         }
                     )
 
-            row_height = max(
-                48,
-                max((len(group["items"]) for group in groups), default=1) * 40,
-            )
             self.weekly_grid.grid_rowconfigure(
-                day_index, weight=0, minsize=row_height
+                day_index, weight=0, minsize=68
             )
             occupied: set[int] = set()
             for group in groups:
@@ -2530,21 +2664,18 @@ class StudyPlannerApp:
                     self.weekly_grid,
                     fg_color="transparent",
                     corner_radius=0,
-                    height=row_height - 4,
                 )
-                container.grid_propagate(False)
                 container.grid(
                     row=day_index,
                     column=start_column + 1,
                     columnspan=span,
                     sticky="nsew",
-                    padx=3,
+                    padx=2,
                     pady=1,
                 )
                 container.grid_columnconfigure(0, weight=1)
                 for event_index, positioned_event in enumerate(group["items"]):
                     event = positioned_event["event"]
-                    is_fixed = bool(event.get("is_fixed_class"))
                     category = event.get("category") or EVENT_TYPE_CATEGORIES.get(
                         str(event.get("event_type", "class")),
                         "Class / Academic",
@@ -2556,31 +2687,23 @@ class StudyPlannerApp:
                         category_background,
                         category_dark_background,
                     )
-                    display_width = max(
-                        1,
-                        column_width * span - 24,
-                    )
+                    display_width = max(1, column_width * span - 16)
                     subtitle_parts = [
                         str(value)
-                        for value in (
-                            event.get("teacher"),
-                            event.get("location"),
-                            "Fixed" if is_fixed else "",
-                            "All day / Flexible" if event.get("all_day") else "",
-                            event.get("description"),
-                        )
+                        for value in (event.get("teacher"), event.get("location"))
                         if value
                     ]
-                    subtitle_detail = " · ".join(subtitle_parts) or str(
-                        event.get("event_type", "Class").title()
-                    )
+                    if not subtitle_parts and event.get("all_day"):
+                        subtitle_parts.append("All day / Flexible")
+                    subtitle_detail = " · ".join(subtitle_parts)
                     time_text = (
                         f"{database.format_time_12h(event['start'])}–"
                         f"{database.format_time_12h(event['end'])}"
                     )
-                    subtitle = f"{time_text} · {subtitle_detail}"
-                    subtitle = self._truncate_routine_subtitle(
-                        subtitle, max(18, int(display_width / 4.5))
+                    subtitle = (
+                        f"{time_text} · {subtitle_detail}"
+                        if subtitle_detail
+                        else time_text
                     )
                     tile = ctk.CTkFrame(
                         container,
@@ -2614,7 +2737,7 @@ class StudyPlannerApp:
                         header,
                         text=self._truncate_routine_subtitle(
                             str(event["title"]),
-                            max(8, int(max(44, display_width - 36) / 5.2)),
+                            max(6, int(max(36, display_width - 52) / 5.2)),
                         ),
                         anchor="w",
                         height=16,
@@ -2647,8 +2770,8 @@ class StudyPlannerApp:
                     delete_button = ctk.CTkButton(
                         header,
                         text="×",
-                        width=15,
-                        height=15,
+                        width=16,
+                        height=16,
                         corner_radius=6,
                         fg_color="#a83c46",
                         hover_color="#812c34",
@@ -2666,13 +2789,18 @@ class StudyPlannerApp:
                         tile,
                         text=subtitle,
                         anchor="w",
-                        height=14,
-                        wraplength=0,
+                        justify="left",
+                        height=28,
+                        wraplength=max(70, int(display_width - 10)),
                         text_color=("gray45", "gray65"),
                         font=ctk.CTkFont(size=8),
                     )
                     subtitle_label.grid(
-                        row=1, column=0, sticky="ew", padx=(5, 5), pady=(0, 1)
+                        row=1,
+                        column=0,
+                        sticky="ew",
+                        padx=(5, 5),
+                        pady=(3, 4),
                     )
 
                     def set_tile_hover(
@@ -2731,7 +2859,7 @@ class StudyPlannerApp:
                     row=day_index,
                     column=column_index + 1,
                     sticky="nsew",
-                    padx=3,
+                    padx=2,
                     pady=3,
                 )
 
@@ -5455,12 +5583,14 @@ class StudyPlannerApp:
 
 
 def main() -> None:
+    log_path = database.DB_PATH.parent / "study_planner.log"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(
         level=os.getenv("LOG_LEVEL", "INFO").upper(),
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
         handlers=[
             logging.StreamHandler(),
-            logging.FileHandler("study_planner.log", encoding="utf-8"),
+            logging.FileHandler(log_path, encoding="utf-8"),
         ],
     )
     try:

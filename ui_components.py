@@ -6,6 +6,8 @@ from collections.abc import Callable
 
 import customtkinter as ctk
 
+from version import APP_VERSION
+
 
 NAV_ITEMS = (
     ("▦", "Weekly Routine"),
@@ -148,6 +150,13 @@ class Sidebar(ctk.CTkFrame):
             font=ctk.CTkFont(size=11, weight="bold"),
         )
         self.focus_text.pack(fill="x", padx=9, pady=(3, 9), side="bottom")
+        ctk.CTkLabel(
+            self,
+            text=f"v{APP_VERSION}",
+            text_color=("gray55", "gray60"),
+            font=ctk.CTkFont(size=10),
+            anchor="w",
+        ).pack(side="bottom", anchor="w", padx=14, pady=(0, 10))
 
     def update_summary(self, pending: int, upcoming: int, recommended: str) -> None:
         self.summary_text.configure(text=f"{pending} pending · {upcoming} upcoming")

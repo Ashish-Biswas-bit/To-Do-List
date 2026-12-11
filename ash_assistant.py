@@ -536,7 +536,51 @@ def _build_target_date_context(target_day: date) -> str:
         f"REQUESTED TARGET DATE: {date_label} ({target_day.isoformat()})",
         f"Exact database records for {target_day.isoformat()} only:",
     ]
-    for item in database.get_daily_history(target_day):
+    history_items = database.get_daily_history(target_day)
+    history_class_ids = {
+        str(item["class_id"])
+        for item in history_items
+        if item.get("class_id") is not None
+    }
+    history_class_signatures = {
+        (
+            str(item.get("course") or item.get("title") or "").casefold(),
+            str(item.get("start_time") or ""),
+            str(item.get("end_time") or ""),
+        )
+        for item in history_items
+        if item.get("class_id") is not None
+    }
+    for class_item in database.get_classes_for_day(target_day):
+        class_id = class_item.get("id")
+        signature = (
+            str(class_item.get("course") or "").casefold(),
+            str(class_item.get("start_time") or ""),
+            str(class_item.get("end_time") or ""),
+        )
+        if (
+            (class_id is not None and str(class_id) in history_class_ids)
+            or signature in history_class_signatures
+        ):
+            continue
+        history_items.append(
+            {
+                "class_id": class_id,
+                "start_time": class_item.get("start_time"),
+                "end_time": class_item.get("end_time"),
+                "title": class_item.get("course"),
+                "category": class_item.get("event_type") or "class",
+                "status": "pending",
+                "course": class_item.get("course"),
+                "teacher": class_item.get("teacher"),
+                "location": class_item.get("location"),
+                "is_fixed_class": class_item.get("is_fixed_class"),
+            }
+        )
+        if class_id is not None:
+            history_class_ids.add(str(class_id))
+        history_class_signatures.add(signature)
+    for item in history_items:
         if item.get("start_time") and item.get("end_time"):
             start = str(item["start_time"])
             end = str(item["end_time"])
@@ -1301,13 +1345,20 @@ def _month_name_pattern(name: str) -> str:
 
 
 def _resolve_month_day(day_number: int, month: int, today: date) -> date | None:
-    for year in range(today.year, today.year + 9):
+    candidates: list[date] = []
+    for year in range(today.year - 8, today.year + 9):
         if day_number > calendar.monthrange(year, month)[1]:
             continue
-        candidate = date(year, month, day_number)
-        if candidate >= today:
-            return candidate
-    return None
+        candidates.append(date(year, month, day_number))
+    if not candidates:
+        return None
+    return min(
+        candidates,
+        key=lambda candidate: (
+            abs((candidate - today).days),
+            candidate < today,
+        ),
+    )
 
 
 def _resolve_upcoming_day_number(day_number: int, today: date) -> date | None:
@@ -1351,12 +1402,13 @@ def extract_target_date(
     )
     for month_name, month in month_names:
         month_pattern = _month_name_pattern(month_name)
+        ordinal_suffix = r"(?:\s*(?:st|nd|rd|th|শে|ই|লা|রা|ঠা))?"
         day_before_month = re.search(
-            rf"(?<!\d)(\d{{1,2}})(?:st|nd|rd|th)?\s+{month_pattern}",
+            rf"(?<!\d)(\d{{1,2}}){ordinal_suffix}\s+{month_pattern}",
             lowered,
         )
         month_before_day = re.search(
-            rf"{month_pattern}\s+(\d{{1,2}})(?:st|nd|rd|th)?\b",
+            rf"{month_pattern}\s+(\d{{1,2}}){ordinal_suffix}(?!\d)",
             lowered,
         )
         match = day_before_month or month_before_day
@@ -1366,9 +1418,10 @@ def extract_target_date(
                 return _resolve_month_day(day_number, month, today)
 
     day_expression = re.search(
-        r"(?<!\d)(\d{1,2})\s*(?:তারিখ(?:ে|ের)?|তারিকে|tarik(?:h)?|tarikh)(?![A-Za-z])",
+        r"(?<!\d)(\d{1,2})\s*(?:তারিখ(?:ে|ের)?|তারিকে|"
+        r"tarik(?:h)?|tarikh|st|nd|rd|th|শে|ই|লা|রা|ঠা)(?![A-Za-z])",
         lowered,
-    ) or re.search(r"(?<!\d)(\d{1,2})(?:st|nd|rd|th)\b", lowered)
+    )
     if day_expression:
         day_number = int(day_expression.group(1))
         if 1 <= day_number <= 31:
@@ -1587,6 +1640,10 @@ def _completion_title_tokens(text: str) -> set[str]:
             token = "exam"
         elif token.startswith(("ক্লাস", "ক্লাসের")):
             token = "class"
+        elif token.startswith(("আর্টিফিশিয়াল", "আর্টিফিশিয়াল")):
+            token = "artificial"
+        elif token.startswith("ইন্টেলিজেন্স"):
+            token = "intelligence"
         elif token.startswith("মিটিং"):
             token = "meeting"
         elif token.startswith(("রায়ান", "রায়ান")):
@@ -2336,11 +2393,27 @@ def _is_specific_task_lookup_question(question: str) -> bool:
     lookup_phrase = bool(
         re.search(
             r"\b(?:database|saved|stored|what time|when|which|where)\b|"
-            r"ডাটাবেজ|ডেটাবেজ|সেভ|সংরক্ষণ|আছে\s*কি|কয়টায়|কয়টায়|"
+            r"ডাটাবেজ|ডেটাবেজ|সেভ|সংরক্ষণ|কয়টায়|কয়টায়|"
             r"কখন|কোন\s+সময়|কোন\s+সময়",
             lowered,
         )
     )
+    asks_if_exists = bool(re.search(r"আছে(?:\s*কি)?", lowered))
+    title_tokens = _schedule_match_tokens(question) - {
+        "assignment",
+        "class",
+        "day",
+        "exam",
+        "meeting",
+        "project",
+        "routine",
+        "schedule",
+        "study",
+        "task",
+        "time",
+        "work",
+    }
+    has_specific_title = bool(title_tokens)
     mentions_record = bool(
         re.search(
             r"\b(?:task|tasks|class|classes|meeting|schedule|routine)\b|"
@@ -2349,8 +2422,10 @@ def _is_specific_task_lookup_question(question: str) -> bool:
         )
     )
     return (
-        lookup_phrase
-        and (mentions_record or len(_schedule_match_tokens(question)) >= 2)
+        (
+            (lookup_phrase and (mentions_record or has_specific_title))
+            or (asks_if_exists and has_specific_title)
+        )
         and not _is_history_question(question)
     )
 
@@ -2562,7 +2637,10 @@ def _build_local_week_response(local_now: datetime) -> str:
             "জমা দিতে হবে"
         )
     sentences.append("আমার পরামর্শ, কাছের সময়সীমার কাজটি আগে গুছিয়ে নাও")
-    return prepare_text_for_tts("। ".join(sentences))
+    return prepare_text_for_tts(
+        "। ".join(sentences),
+        spoken_hour_words=False,
+    )
 
 
 def build_local_schedule_response(
@@ -2689,7 +2767,10 @@ def build_local_schedule_response(
             f"সামনে {task['title']} কাজটি {due_phrase} জমা দিতে হবে"
         )
     sentences.append("আমার পরামর্শ, সবচেয়ে জরুরি কাজটি আগে গুছিয়ে নাও")
-    return prepare_text_for_tts("। ".join(sentences))
+    return prepare_text_for_tts(
+        "। ".join(sentences),
+        spoken_hour_words=False,
+    )
 
 
 def build_local_pending_summary_response(
@@ -2850,6 +2931,11 @@ def build_local_task_lookup_response(
     now: datetime | None = None,
 ) -> str:
     local_now = now or datetime.now(TIMEZONE)
+    local_now = (
+        local_now.replace(tzinfo=TIMEZONE)
+        if local_now.tzinfo is None
+        else local_now.astimezone(TIMEZONE)
+    )
     target_day = extract_target_date(question, local_now)
     spoken_times = _spoken_clock_times(question)
     query_tokens = _schedule_match_tokens(question)
@@ -2884,6 +2970,7 @@ def build_local_task_lookup_response(
                 "start": start,
                 "end": end,
                 "status": status,
+                "recurrence": "once",
                 "tokens": _schedule_match_tokens(str(item.get("title") or "")),
             }
         )
@@ -2903,6 +2990,7 @@ def build_local_task_lookup_response(
                 "start": None,
                 "end": None,
                 "status": str(task.get("status") or "pending").casefold(),
+                "recurrence": "once",
                 "tokens": _schedule_match_tokens(str(task["title"])),
             }
         )
@@ -2950,6 +3038,9 @@ def build_local_task_lookup_response(
                 "start": start,
                 "end": end,
                 "status": "class",
+                "recurrence": database.normalize_recurrence(
+                    item.get("recurrence")
+                ),
                 "tokens": _schedule_match_tokens(str(item.get("course") or "")),
             }
         )
@@ -2992,22 +3083,65 @@ def build_local_task_lookup_response(
         "completed": "সম্পন্ন",
         "class": "নিয়মিত ক্লাস",
     }.get(str(item["status"]), str(item["status"]))
-    detail = (
-        f"{_bangla_date_label(item['date'])}"
-        if item["date"] is not None
-        else "তারিখ নির্ধারিত নেই"
-    )
+    item_day = item["date"]
+    is_class = item["status"] == "class"
+    time_detail = ""
     if item["start"] and item["end"]:
-        detail += (
-            ", "
-            + _spoken_bangla_time_range(
-                item["start"].strftime("%H:%M"),
-                item["end"].strftime("%H:%M"),
-            )
+        time_detail = _spoken_bangla_time_range_words(
+            item["start"].strftime("%H:%M"),
+            item["end"].strftime("%H:%M"),
+        )
+    if item_day is None:
+        detail = "তারিখ নির্ধারিত নেই"
+        if time_detail:
+            detail += f", {time_detail}"
+        return (
+            f"হ্যাঁ, {title} ডাটাবেজে আছে; {detail} সময় নির্ধারিত আছে, "
+            f"অবস্থা {status_text}।"
+        )
+
+    item_weekday = _BANGLA_WEEKDAY_NAMES[item_day.weekday()]
+    date_label = _bangla_date_label(item_day)
+    if target_day is None and item_day > local_now.date():
+        recurrence = item.get("recurrence")
+        occurrence_label = (
+            f"প্রতি {item_weekday}"
+            if recurrence in {"weekly", "custom_days"}
+            else "প্রতিদিন"
+            if recurrence == "daily"
+            else date_label
+        )
+        item_label = "ক্লাসটি" if is_class else "কাজটি"
+        time_phrase = f" {time_detail}" if time_detail else ""
+        if is_class:
+            scheduled_phrase = "ক্লাস রয়েছে"
+        else:
+            scheduled_phrase = f"কাজটি নির্ধারিত আছে, অবস্থা {status_text}"
+        return (
+            f"না, আজ {_BANGLA_WEEKDAY_NAMES[local_now.weekday()]} "
+            f"এই {item_label} নেই—তবে {occurrence_label}{time_phrase} "
+            f"পর্যন্ত তোমার {title} {scheduled_phrase}।"
+        )
+
+    if item_day != local_now.date():
+        detail = date_label
+        if time_detail:
+            detail += f", {time_detail}"
+        return (
+            f"হ্যাঁ, {title} ডাটাবেজে আছে; {detail} সময় নির্ধারিত আছে, "
+            f"অবস্থা {status_text}।"
+        )
+
+    day_label = f"আজ {item_weekday}"
+    time_phrase = f" {time_detail}" if time_detail else ""
+    if is_class:
+        return (
+            f"হ্যাঁ, {day_label}{time_phrase} পর্যন্ত তোমার "
+            f"{title} ক্লাস রয়েছে।"
         )
     return (
-        f"হ্যাঁ, {title} ডাটাবেজে আছে; {detail} সময় নির্ধারিত আছে, "
-        f"অবস্থা {status_text}।"
+        f"হ্যাঁ, {day_label}{time_phrase} পর্যন্ত তোমার {title} কাজটি "
+        f"নির্ধারিত আছে, অবস্থা {status_text}।"
     )
 
 
@@ -3999,6 +4133,86 @@ _BANGLA_DIGIT_TRANSLATION = str.maketrans(
     "0123456789",
     "০১২৩৪৫৬৭৮৯",
 )
+_BANGLA_HOUR_WORDS = {
+    1: "একটা",
+    2: "দুটো",
+    3: "তিনটে",
+    4: "চারটে",
+    5: "পাঁচটা",
+    6: "ছয়টা",
+    7: "সাতটা",
+    8: "আটটা",
+    9: "নয়টা",
+    10: "দশটা",
+    11: "এগারোটা",
+    12: "বারোটা",
+}
+_BANGLA_MINUTE_WORDS = (
+    "",
+    "এক",
+    "দুই",
+    "তিন",
+    "চার",
+    "পাঁচ",
+    "ছয়",
+    "সাত",
+    "আট",
+    "নয়",
+    "দশ",
+    "এগারো",
+    "বারো",
+    "তেরো",
+    "চৌদ্দ",
+    "পনেরো",
+    "ষোলো",
+    "সতেরো",
+    "আঠারো",
+    "উনিশ",
+    "বিশ",
+    "একুশ",
+    "বাইশ",
+    "তেইশ",
+    "চব্বিশ",
+    "পঁচিশ",
+    "ছাব্বিশ",
+    "সাতাশ",
+    "আটাশ",
+    "ঊনত্রিশ",
+    "ত্রিশ",
+    "একত্রিশ",
+    "বত্রিশ",
+    "তেত্রিশ",
+    "চৌত্রিশ",
+    "পঁয়ত্রিশ",
+    "ছত্রিশ",
+    "সাঁইত্রিশ",
+    "আটত্রিশ",
+    "উনচল্লিশ",
+    "চল্লিশ",
+    "একচল্লিশ",
+    "বিয়াল্লিশ",
+    "তেতাল্লিশ",
+    "চুয়াল্লিশ",
+    "পঁয়তাল্লিশ",
+    "ছেচল্লিশ",
+    "সাতচল্লিশ",
+    "আটচল্লিশ",
+    "ঊনপঞ্চাশ",
+    "পঞ্চাশ",
+    "একান্ন",
+    "বাহান্ন",
+    "তিপ্পান্ন",
+    "চুয়ান্ন",
+    "পঞ্চান্ন",
+    "ছাপ্পান্ন",
+    "সাতান্ন",
+    "আটান্ন",
+    "ঊনষাট",
+)
+_BANGLA_HOUR_UNIT_PATTERN = re.compile(
+    r"(?<![0-9০-৯])(?P<hour>[0-9০-৯]{1,2})\s*"
+    r"(?P<unit>টার|টা)(?![\u0980-\u09ff])"
+)
 _PHONETIC_TTS_REPLACEMENTS = (
     (
         r"\bComputer Vision and Image Processing\b",
@@ -4091,6 +4305,29 @@ def _spoken_bangla_time_range(start: str, end: str) -> str:
     )
 
 
+def _spoken_bangla_time_range_words(start: str, end: str) -> str:
+    start_parts = _bangla_time_parts(start)
+    end_parts = _bangla_time_parts(end)
+    if start_parts is None or end_parts is None:
+        return f"{start} থেকে {end}"
+
+    def format_time(
+        parts: tuple[str, int, int],
+        *,
+        include_daypart: bool,
+    ) -> str:
+        daypart, hour, minute = parts
+        phrase = _BANGLA_HOUR_WORDS[hour]
+        if minute:
+            phrase += f" {_BANGLA_MINUTE_WORDS[minute]} মিনিট"
+        return f"{daypart} {phrase}" if include_daypart else phrase
+
+    return (
+        f"{format_time(start_parts, include_daypart=True)} থেকে "
+        f"{format_time(end_parts, include_daypart=start_parts[0] != end_parts[0])}"
+    )
+
+
 def _spoken_english_time(value: str) -> str:
     match = _DIGITAL_TIME_PATTERN.fullmatch(value.strip())
     if match is None:
@@ -4113,7 +4350,11 @@ def _spoken_english_time(value: str) -> str:
     return f"{hour_12}{minute_text} {meridiem}"
 
 
-def prepare_text_for_tts(text: str) -> str:
+def prepare_text_for_tts(
+    text: str,
+    *,
+    spoken_hour_words: bool = True,
+) -> str:
     """Make assistant text easier for the selected neural voice to pronounce."""
     text = clean_bangla_response(text)
     has_bangla = re.search(r"[\u0980-\u09ff]", text) is not None
@@ -4149,6 +4390,24 @@ def prepare_text_for_tts(text: str) -> str:
     if has_bangla:
         for pattern, replacement in _PHONETIC_TTS_REPLACEMENTS:
             prepared = re.sub(pattern, replacement, prepared, flags=re.IGNORECASE)
+        if spoken_hour_words:
+
+            def replace_bangla_hour(match: re.Match[str]) -> str:
+                hour_digits = match.group("hour").translate(
+                    _ASCII_DIGIT_TRANSLATION
+                )
+                hour = int(hour_digits)
+                spoken_hour = _BANGLA_HOUR_WORDS.get(hour)
+                if spoken_hour is None:
+                    return match.group(0)
+                if match.group("unit") == "টার":
+                    return f"{spoken_hour}র"
+                return spoken_hour
+
+            prepared = _BANGLA_HOUR_UNIT_PATTERN.sub(
+                replace_bangla_hour,
+                prepared,
+            )
     prepared = re.sub(r"\s+([,।.!?])", r"\1", prepared)
     prepared = re.sub(r"([,।.!?])(?=\S)", r"\1 ", prepared)
     prepared = prepared.strip(" ,")
@@ -4157,6 +4416,12 @@ def prepare_text_for_tts(text: str) -> str:
     if has_bangla:
         prepared = re.sub(r"\.{2,}", "।", prepared)
     prepared = re.sub(r"\s+", " ", prepared).strip()
+    if has_bangla:
+        prepared = re.sub(
+            r"\b(সকাল|দুপুর|বিকেল|সন্ধ্যা|রাত)\s+\1\b",
+            r"\1",
+            prepared,
+        )
     return prepared
 
 

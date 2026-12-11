@@ -1,0 +1,12 @@
+/build/
+/dist/
+*.spec
+*.db
+*.db-wal
+*.db-shm
+*.log
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
