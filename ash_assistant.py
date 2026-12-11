@@ -9,11 +9,13 @@ import json
 import logging
 import re
 import struct
+import sys
 import tempfile
 import threading
 import time as time_module
 import unicodedata
 from datetime import date, datetime, time, timedelta
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import quote
@@ -22,6 +24,9 @@ from zoneinfo import ZoneInfo
 import requests
 
 import database
+
+if sys.platform == "win32":
+    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
 LOGGER = logging.getLogger(__name__)
 KEYRING_SERVICE = "StudyFlow Planner"
@@ -34,7 +39,7 @@ GROQ_CHAT_MODEL = "llama-3.3-70b-versatile"
 VOICE_TANISHAA = "bn-IN-TanishaaNeural"
 VOICE_NABANITA = "bn-BD-NabanitaNeural"
 VOICE_ELEVENLABS = "elevenlabs"
-DEFAULT_ASSISTANT_VOICE = VOICE_TANISHAA
+DEFAULT_ASSISTANT_VOICE = VOICE_NABANITA
 DEFAULT_ELEVENLABS_VOICE_ID = "EXAVITQu4vr4xnSDxMaL"
 GOOGLE_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 GOOGLE_GEMINI_MODELS = (
@@ -44,8 +49,8 @@ GOOGLE_GEMINI_MODELS = (
 )
 DEFAULT_GOOGLE_GEMINI_MODEL = "gemini-3.5-flash-lite"
 ASSISTANT_VOICE_OPTIONS = {
-    "Tanishaa (Warm & Expressive Bangla Female)": VOICE_TANISHAA,
     "Nabanita (Soft Bangladeshi Female)": VOICE_NABANITA,
+    "Tanishaa (Warm & Expressive Bangla Female)": VOICE_TANISHAA,
     "ElevenLabs Ultra-Realistic Female (Optional API Key)": VOICE_ELEVENLABS,
 }
 ASSISTANT_VOICE_LABELS = {
@@ -53,6 +58,7 @@ ASSISTANT_VOICE_LABELS = {
 }
 TIMEZONE = ZoneInfo("Asia/Dhaka")
 _SPEECH_LOCK = threading.Lock()
+_SPEAK_REPLY_LOCK = threading.Lock()
 _SPEECH_ENGINE: Any | None = None
 _ASSISTANT_MUSIC_LOCK = threading.Lock()
 _ASSISTANT_MUSIC_ACTIVE = False
@@ -699,7 +705,7 @@ def clean_bangla_response(text: str) -> str:
     has_bangla = re.search(r"[\u0980-\u09ff]", cleaned) is not None
     cleaned = re.sub(r"बीच\s+में", "মাঝখানে", cleaned)
     cleaned = re.sub(r"[\u0900-\u0963\u0965-\u097f]+", " ", cleaned)
-    cleaned = re.sub(r"০([১-৯])", r"\1", cleaned)
+    cleaned = re.sub(r"(?<![০-৯0-9])০([১-৯])(?![০-৯0-9])", r"\1", cleaned)
     cleaned = re.sub(
         r"(?<![\u0980-\u09ff])মাম(?=(?:ের|কে|রা|দের)?(?:\s|[,.!?।]|$))",
         "ম্যাম",
@@ -778,8 +784,7 @@ def _ask_google_gemini(
             ],
             "generationConfig": {
                 "temperature": 0.1 if structured_output else 0.6,
-                "maxOutputTokens": 700,
-                "thinkingConfig": {"thinkingBudget": 0},
+                "maxOutputTokens": 450,
                 **(
                     {"responseMimeType": "application/json"}
                     if structured_output
@@ -796,20 +801,19 @@ def _ask_google_gemini(
                 timeout=(4, 8),
             )
             response_body = getattr(response, "text", "")
-            if (
-                response.status_code == 400
-                and "thinking" in str(response_body).casefold()
-            ):
+            if response.status_code == 400 and "INVALID_ARGUMENT" in str(
+                response_body
+            ).upper():
                 retry_payload = {
                     **request_payload,
                     "generationConfig": {
-                        key: value
-                        for key, value in request_payload["generationConfig"].items()
-                        if key != "thinkingConfig"
+                        "temperature": 0.6,
+                        "maxOutputTokens": 450,
                     },
                 }
                 LOGGER.info(
-                    "Gemini model %s rejected thinkingConfig; retrying without it.",
+                    "Gemini model %s returned INVALID_ARGUMENT; retrying with "
+                    "minimal generation settings.",
                     model_name,
                 )
                 response = requests.post(
@@ -867,7 +871,7 @@ def ask_groq_chat(
             {"role": "user", "content": question.strip()},
         ],
         "temperature": 0.1 if structured_output else 0.6,
-        "max_tokens": 700,
+        "max_tokens": 450,
     }
     if structured_output:
         request_payload["response_format"] = {"type": "json_object"}
@@ -923,6 +927,10 @@ def ask_gemini(
         else local_now.astimezone(TIMEZONE)
     )
     target_day = target_date or extract_target_date(question, local_now)
+    if not structured_output:
+        casual_response = _casual_greeting_response(question)
+        if casual_response:
+            return casual_response
     if target_day is None:
         date_focus = (
             "DATE SCOPE: No single target date was detected. Follow the "
@@ -989,7 +997,9 @@ def ask_gemini(
         "class; weave teacher and course names naturally into the explanation. Avoid dry "
         "list reading. Use natural 12-hour wording in English replies too. "
         "Do not mention irrelevant background scanner or calculation "
-        "windows. For Bangla replies, write 4 to 5 short, rhythmic sentences, each "
+        "windows. For casual greetings, answer warmly in only one or two friendly "
+        "sentences and do not list the schedule unless asked. For other Bangla "
+        "replies, write 4 to 5 short, rhythmic sentences, each "
         "about 8 to 14 words, with natural commas and Bangla dari. Never end a Bangla "
         "sentence with broken English fragments such as 'taken', 'personal study "
         "mentor', or 'four scheduled'; express the thought naturally in Bangla. Be "
@@ -1031,7 +1041,11 @@ def ask_gemini(
             "(Class / Academic, Study / Reading, Work / Project, "
             "Assignment / Deadline, Gaming / Entertainment, Outing / Hangout, "
             "Fitness / Health, or Personal / Daily Habit), date, "
-            "start_time, end_time, and priority (High, Medium, or Low). If the "
+            "start_time, end_time, priority (High, Medium, or Low), and recurrence. "
+            "Use recurrence='weekly' for প্রতি সপ্তাহে/প্রতি শুক্রবার/every week/"
+            "every Friday, recurrence='daily' only for an explicit daily request, "
+            "and recurrence='once' for a single date or when recurrence is not "
+            "mentioned. If the "
             "end time is omitted, set it to one hour after the start. EDIT_SCHEDULE "
             "requires target_title and target_date and may set new_title, new_date, "
             "new_start_time, or new_end_time. CANCEL_SCHEDULE requires "
@@ -1046,6 +1060,7 @@ def ask_gemini(
             "JSON object only, without markdown or extra text. Schemas: "
             '{"action":"ADD_SCHEDULE","title":"...","category":"Study",'
             '"date":"YYYY-MM-DD","start_time":"HH:MM","end_time":"HH:MM",'
+            '"recurrence":"once",'
             '"priority":"Medium"}; '
             '{"action":"EDIT_SCHEDULE","target_title":"...","target_date":"YYYY-MM-DD",'
             '"new_title":null,"new_date":null,"new_start_time":null,'
@@ -1101,18 +1116,15 @@ def ask_gemini(
             _classify_local_voice_command(question, local_now),
             ensure_ascii=False,
         )
+    if _is_pending_summary_query(question):
+        return build_local_pending_summary_response()
     if is_schedule_query(question):
         return build_local_schedule_response(
             question,
             local_now,
             target_date=target_day,
         )
-    if re.search(r"[\u0980-\u09ff]", question):
-        return "ইন্টারনেট সংযোগ পাওয়া যাচ্ছে না, তবে তোমার সংরক্ষিত সময়সূচি থেকে সাহায্য করছি।"
-    return (
-        "Gemini and Groq are unavailable. I can still help with your saved "
-        "schedule and tasks."
-    )
+    return build_local_voice_answer(question, local_now)
 
 
 def classify_voice_command(
@@ -1127,11 +1139,20 @@ def classify_voice_command(
         if local_now.tzinfo is None
         else local_now.astimezone(TIMEZONE)
     )
+    casual_response = _casual_greeting_response(question)
+    if casual_response:
+        return {
+            "action": "QUERY_SCHEDULE",
+            "response": casual_response,
+            "target_date": local_now.date().isoformat(),
+        }
     if (
         is_task_completion_request(question)
         and not _is_database_record_query(question)
     ):
         return _match_task_completion(question, local_now)
+    if is_schedule_cancel_request(question):
+        return _classify_local_cancel_command(question, local_now)
     if _ADD_SCHEDULE_REQUEST_PATTERN.search(question) and _spoken_clock_times(
         question
     ):
@@ -1156,6 +1177,7 @@ def classify_voice_command(
             "weekday": int(item["weekday"]),
             "weekdays": item.get("weekdays"),
             "event_date": item.get("event_date"),
+            "recurrence": item.get("recurrence"),
             "start_time": item["start_time"],
             "end_time": item["end_time"],
             "is_fixed_class": bool(item.get("is_fixed_class")),
@@ -1213,6 +1235,18 @@ def classify_voice_command(
         payload.get("title"), str
     ):
         payload["title"] = clean_extracted_title(payload["title"])
+        payload["recurrence"] = _requested_schedule_recurrence(question)
+        model_day = None
+        if isinstance(payload.get("date"), str):
+            try:
+                model_day = date.fromisoformat(payload["date"])
+            except ValueError:
+                model_day = None
+        payload["date"] = (
+            extract_target_date(question, local_now)
+            or model_day
+            or local_now.date()
+        ).isoformat()
         detected_category = _category_from_schedule_title(payload["title"])
         if detected_category:
             payload["category"] = detected_category
@@ -1380,6 +1414,40 @@ def extract_target_date(
     return None
 
 
+def _requested_schedule_recurrence(question: str) -> str:
+    lowered = question.casefold()
+    if re.search(r"\b(?:daily|every\s+day)\b|প্রতিদিন|রোজ", lowered):
+        return "daily"
+    if re.search(
+        r"\bweekly\b|\bevery\s+(?:week|"
+        r"monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|"
+        r"সাপ্তাহিক|প্রতি\s*(?:সপ্তাহে?|"
+        r"সোমবার|মঙ্গলবার|বুধবার|বৃহস্পতিবার|শুক্রবার|শনিবার|রবিবার)",
+        lowered,
+    ):
+        return "weekly"
+    return "once"
+
+
+def _casual_greeting_response(question: str) -> str | None:
+    lowered = question.casefold()
+    if re.search(
+        r"\b(?:class|classes|task|tasks|schedule|routine|meeting|work)\b|"
+        r"ক্লাস|কাজ|শিডিউল|সিডিউল|রুটিন|মিটিং|অ্যাসাইনমেন্ট",
+        lowered,
+    ):
+        return None
+    if not re.search(
+        r"কেমন\s+(?:আছো|আছেন|আছিস)|কী\s+খবর|কি\s+খবর|"
+        r"\bhow\s+are\s+you\b|\bhow['’]s\s+it\s+going\b",
+        lowered,
+    ):
+        return None
+    if re.search(r"[\u0980-\u09ff]", question):
+        return "আমি ভালো আছি, তোমার সঙ্গে কথা বলে আরও ভালো লাগছে! তুমি কেমন আছো?"
+    return "I'm doing well, thanks for asking! How are you today?"
+
+
 _COMPLETION_PHRASE_PATTERN = re.compile(
     r"\b(?:done|completed?|finished|mark\s+done)\b|"
     r"(?:কমপ্লিট|সম্পন্ন|শেষ|হয়ে\s*গেছে|হয়ে\s*গেছে|করে\s*ফেলেছি)",
@@ -1387,6 +1455,7 @@ _COMPLETION_PHRASE_PATTERN = re.compile(
 )
 _COMPLETION_TITLE_STOPWORDS = {
     "স্যার",
+    "আমি",
     "আজ",
     "আজকে",
     "আজকের",
@@ -1430,6 +1499,12 @@ _COMPLETION_TITLE_STOPWORDS = {
     "দাও",
     "দিয়ে",
     "দিয়ে",
+    "সম্পন্ন",
+    "হয়েছে",
+    "হয়েছে",
+    "করেছি",
+    "সঙ্গে",
+    "জন্য",
     "অ্যাড",
     "শিডিউল",
     "ক্যানসেল",
@@ -1464,6 +1539,8 @@ _COMPLETION_TITLE_STOPWORDS = {
     "complete",
     "done",
     "finished",
+    "ফেলো",
+    "বাদ",
 }
 _ADD_SCHEDULE_REQUEST_PATTERN = re.compile(
     r"\b(?:add|create|book)\b|"
@@ -1474,10 +1551,21 @@ _ADD_SCHEDULE_REQUEST_PATTERN = re.compile(
     r"শিডিউল\s*কর(?:ো|ে|ুন)?|রুটিনে\s*রাখ|রাখো)",
     re.IGNORECASE,
 )
+_CANCEL_SCHEDULE_REQUEST_PATTERN = re.compile(
+    r"\b(?:cancel|delete|remove)\b|"
+    r"(?:ক্যানসেল|বাতিল|ডিলিট|"
+    r"মুছে(?:\s*(?:ফেলো|ফেল|দাও|দিন))?|"
+    r"বাদ\s*দাও|সরিয়ে\s*দাও|সরিয়ে\s*দাও)",
+    re.IGNORECASE,
+)
 
 
 def is_task_completion_request(text: str) -> bool:
     return _COMPLETION_PHRASE_PATTERN.search(text.casefold()) is not None
+
+
+def is_schedule_cancel_request(text: str) -> bool:
+    return _CANCEL_SCHEDULE_REQUEST_PATTERN.search(text) is not None
 
 
 def _completion_title_tokens(text: str) -> set[str]:
@@ -1501,9 +1589,74 @@ def _completion_title_tokens(text: str) -> set[str]:
             token = "class"
         elif token.startswith("মিটিং"):
             token = "meeting"
+        elif token.startswith(("রায়ান", "রায়ান")):
+            token = "ryan"
+        elif token.startswith("স্যার"):
+            token = "sir"
+        elif token.startswith("এআই"):
+            token = "ai"
         if token not in _COMPLETION_TITLE_STOPWORDS and len(token) > 1:
             tokens.add(token)
     return tokens
+
+
+def _voice_title_tokens(text: str) -> set[str]:
+    return _completion_title_tokens(clean_extracted_title(text))
+
+
+def _voice_title_match_score(
+    query_tokens: set[str],
+    title_tokens: set[str],
+    category: str | None = None,
+) -> float:
+    if not query_tokens or not title_tokens:
+        return 0.0
+    candidates: list[tuple[float, str, str]] = []
+    for query_token in query_tokens:
+        for title_token in title_tokens:
+            if query_token == title_token:
+                similarity = 1.0
+            elif min(len(query_token), len(title_token)) >= 4:
+                similarity = SequenceMatcher(
+                    None, query_token, title_token
+                ).ratio()
+                if similarity < 0.72:
+                    continue
+                similarity *= 0.8
+            else:
+                continue
+            candidates.append((similarity, query_token, title_token))
+
+    matched_query_tokens: set[str] = set()
+    matched_title_tokens: set[str] = set()
+    matched_score = 0.0
+    for similarity, query_token, title_token in sorted(
+        candidates, reverse=True
+    ):
+        if (
+            query_token in matched_query_tokens
+            or title_token in matched_title_tokens
+        ):
+            continue
+        matched_query_tokens.add(query_token)
+        matched_title_tokens.add(title_token)
+        matched_score += similarity
+
+    score = matched_score / len(title_tokens)
+    normalized_category = (category or "").casefold()
+    if (
+        "meeting" in query_tokens
+        and "meeting" in title_tokens
+        and normalized_category == "work / project"
+    ):
+        score += 0.2
+    elif (
+        "class" in query_tokens
+        and "class" in title_tokens
+        and normalized_category == "class / academic"
+    ):
+        score += 0.2
+    return min(score, 1.0)
 
 
 def _spoken_clock_times(text: str) -> list[tuple[int, int, str | None]]:
@@ -1574,11 +1727,11 @@ def _match_task_completion(
     local_now: datetime,
 ) -> dict[str, Any]:
     target_day = extract_target_date(question, local_now) or local_now.date()
-    utterance_tokens = _completion_title_tokens(question)
+    utterance_tokens = _voice_title_tokens(question)
     spoken_times = _spoken_clock_times(question)
     matches: list[tuple[float, dict[str, Any]]] = []
     if utterance_tokens:
-        for item in database.get_schedules(target_day):
+        for item in database.get_schedules(target_day, include_done=True):
             if (
                 item.get("task_id") is None
                 or item.get("class_is_fixed")
@@ -1586,11 +1739,15 @@ def _match_task_completion(
                 in {"done", "completed"}
             ):
                 continue
-            title_tokens = _completion_title_tokens(str(item.get("title") or ""))
+            title_tokens = _voice_title_tokens(str(item.get("title") or ""))
             if not title_tokens:
                 continue
-            overlap = len(title_tokens & utterance_tokens) / len(title_tokens)
-            if overlap < 0.6:
+            score = _voice_title_match_score(
+                utterance_tokens,
+                title_tokens,
+                str(item.get("category") or ""),
+            )
+            if score < 0.3:
                 continue
             if not _schedule_time_matches(
                 spoken_times,
@@ -1598,11 +1755,79 @@ def _match_task_completion(
                 str(item["end_time"]),
             ):
                 continue
-            matches.append((overlap, item))
+            matches.append((score, item))
+        history_by_class_id = {
+            int(item["class_id"]): item
+            for item in database.get_daily_history(target_day)
+            if item.get("class_id") is not None
+        }
+        class_categories = {
+            "class": "Class / Academic",
+            "study": "Study / Reading",
+            "project": "Work / Project",
+            "assignment": "Assignment / Deadline",
+            "exam": "Assignment / Deadline",
+            "entertainment": "Gaming / Entertainment",
+            "outing": "Outing / Hangout",
+            "fitness": "Fitness / Health",
+            "personal": "Personal / Daily Habit",
+        }
+        for item in database.get_classes_for_day(target_day):
+            history = history_by_class_id.get(int(item["id"]))
+            if history and str(history.get("status") or "").casefold() in {
+                "done",
+                "completed",
+            }:
+                continue
+            title = str(item.get("course") or "")
+            title_tokens = _voice_title_tokens(title)
+            if not title_tokens:
+                continue
+            category = class_categories.get(
+                str(item.get("event_type") or "class").casefold(),
+                "Class / Academic",
+            )
+            score = _voice_title_match_score(
+                utterance_tokens,
+                title_tokens,
+                category,
+            )
+            if score < 0.3:
+                continue
+            start_text = datetime.combine(
+                target_day,
+                datetime.strptime(str(item["start_time"]), "%H:%M").time(),
+                tzinfo=TIMEZONE,
+            ).isoformat()
+            end_text = datetime.combine(
+                target_day,
+                datetime.strptime(str(item["end_time"]), "%H:%M").time(),
+                tzinfo=TIMEZONE,
+            ).isoformat()
+            if not _schedule_time_matches(spoken_times, start_text, end_text):
+                continue
+            matches.append(
+                (
+                    score,
+                    {
+                        "target_type": "class",
+                        "class_id": int(item["id"]),
+                        "title": title,
+                        "category": category,
+                        "start_time": start_text,
+                        "end_time": end_text,
+                        "history_id": int(history["id"]) if history else None,
+                    },
+                )
+            )
 
     matches.sort(key=lambda result: result[0], reverse=True)
     best = matches[0][0] if matches else 0
-    best_matches = [item for score, item in matches if score == best and score > 0]
+    best_matches = [
+        item
+        for score, item in matches
+        if abs(score - best) < 0.0001 and score >= 0.3
+    ]
     if len(best_matches) == 1:
         item = best_matches[0]
         title = str(item.get("title") or "কাজ")
@@ -1611,14 +1836,24 @@ def _match_task_completion(
             if _completion_title_tokens(title) == {"math", "practice"}
             else title
         )
-        return {
+        result = {
             "action": "MARK_COMPLETE",
-            "task_id": int(item["task_id"]),
             "target_title": title,
             "display_title": display_title,
             "target_date": target_day.isoformat(),
             "match_status": "matched",
         }
+        if item.get("target_type") == "class":
+            result.update(
+                {
+                    "target_type": "class",
+                    "class_id": int(item["class_id"]),
+                    "history_id": item.get("history_id"),
+                }
+            )
+        else:
+            result["task_id"] = int(item["task_id"])
+        return result
     return {
         "action": "MARK_COMPLETE",
         "task_id": None,
@@ -1659,7 +1894,9 @@ def clean_extracted_title(raw_title: str) -> str:
         "a", "after", "am", "an", "and", "at", "before", "between", "book",
         "create", "day", "for", "from", "high", "is", "low", "medium", "minute",
         "minutes", "my", "on", "please", "pm", "priority", "schedule", "scheduled",
-        "the", "to", "today", "tomorrow", "until", "add", "কাল", "কালকে",
+        "the", "to", "today", "tomorrow", "until", "add", "every", "week",
+        "weekly", "friday", "saturday", "sunday", "monday", "tuesday",
+        "wednesday", "thursday", "প্রতি", "সপ্তাহে", "কাল", "কালকে",
         "কালকের", "আগামীকাল", "পরশু", "আজ", "আজকে", "আজকের", "সোমবার",
         "মঙ্গলবার", "বুধবার", "বৃহস্পতিবার", "শুক্রবার", "শনিবার", "রবিবার",
         "সকাল", "ভোর", "দুপুর", "বিকেল", "সন্ধ্যা", "রাত", "থেকে", "পর্যন্ত",
@@ -1742,88 +1979,198 @@ def _is_database_record_query(question: str) -> bool:
 def _local_database_answer(
     question: str, local_now: datetime
 ) -> str:
-    target_day = extract_target_date(question, local_now) or local_now.date()
-    records = database.get_daily_history(target_day)
-    bangla_question = re.search(r"[\u0980-\u09ff]", question) is not None
-    status_query = _is_database_record_query(question) and bool(
-        re.search(
-            r"\b(?:not completed|incomplete|missed|not done|unfinished)\b|"
-            r"কমপ্লিট\s*হয়নি|কমপ্লিট\s*হয়নি|শেষ\s*হয়নি|শেষ\s*হয়নি|"
-            r"অসম্পূর্ণ|করিনি",
-            question.casefold(),
-        )
-    )
-    date_label = _bangla_date_label(target_day)
-    if status_query:
-        incomplete = [
-            item
-            for item in records
-            if item.get("task_id") is not None
-            and item.get("status") != "completed"
-        ]
-        if not incomplete:
-            if bangla_question:
-                return f"{date_label} কোনো কাজ অসম্পূর্ণ হিসেবে রেকর্ড নেই।"
-            return f"No tasks are recorded as incomplete on {target_day:%B %d, %Y}."
-        titles = ", ".join(str(item["title"]) for item in incomplete)
-        if bangla_question:
-            return f"{date_label} সম্পূর্ণ হয়নি: {titles}।"
-        return f"Not completed on {target_day:%B %d, %Y}: {titles}."
+    if _is_history_question(question):
+        return build_local_history_response(question, local_now)
+    return build_local_task_lookup_response(question, local_now)
 
-    spoken_tokens = _completion_title_tokens(question)
-    tasks = database.get_tasks(include_done=True)
-    candidates: list[tuple[float, dict[str, Any]]] = []
-    for item in [*records, *tasks]:
-        title_tokens = _completion_title_tokens(str(item.get("title") or ""))
+
+def _schedule_match_tokens(text: str) -> set[str]:
+    tokens = _voice_title_tokens(text)
+    tokens.difference_update(
+        {
+            "database",
+            "saved",
+            "stored",
+            "when",
+            "what",
+            "which",
+            "time",
+            "কয়টায়",
+            "কয়টায়",
+            "কখন",
+            "কোন",
+            "কি",
+            "কী",
+            "আছে",
+            "ডাটাবেজে",
+            "ডেটাবেজে",
+            "সেভ",
+            "সংরক্ষণ",
+        }
+    )
+    aliases = {
+        "sleep": "sleeping",
+        "স্লিপিং": "sleeping",
+        "টাইম": "time",
+        "এই": "ai",
+    }
+    return {aliases.get(token, token) for token in tokens}
+
+
+def _classify_local_cancel_command(
+    question: str,
+    local_now: datetime,
+) -> dict[str, Any]:
+    target_day = extract_target_date(question, local_now)
+    spoken_times = _spoken_clock_times(question)
+    utterance_tokens = _schedule_match_tokens(question)
+    candidates: list[dict[str, Any]] = []
+    scheduled_task_ids: set[int] = set()
+
+    for item in database.get_schedules(include_done=True):
+        if item.get("class_id") is not None:
+            continue
+        start = datetime.fromisoformat(str(item["start_time"]))
+        end = datetime.fromisoformat(str(item["end_time"]))
+        if target_day is not None and start.date() != target_day:
+            continue
+        if not _schedule_time_matches(
+            spoken_times, str(item["start_time"]), str(item["end_time"])
+        ):
+            continue
+        task_id = item.get("task_id")
+        if task_id is not None:
+            scheduled_task_ids.add(int(task_id))
+        candidates.append(
+            {
+                "target_type": "schedule",
+                "target_id": int(item["id"]),
+                "task_id": int(task_id) if task_id is not None else None,
+                "target_title": str(item.get("title") or "Scheduled task"),
+                "category": str(item.get("category") or ""),
+                "target_date": start.date().isoformat(),
+                "start_time": item["start_time"],
+                "end_time": item["end_time"],
+                "is_fixed_class": bool(item.get("class_is_fixed")),
+            }
+        )
+
+    for item in database.get_weekly_classes(enabled_only=True):
+        weekdays = {
+            int(value)
+            for value in (item.get("weekdays") or str(item["weekday"])).split(",")
+            if value
+        }
+        event_date = (
+            date.fromisoformat(str(item["event_date"]))
+            if item.get("event_date")
+            else None
+        )
+        if target_day is not None:
+            occurrence_day = target_day
+            if (
+                (event_date is not None and event_date != target_day)
+                or (
+                    event_date is None
+                    and target_day.weekday() not in weekdays
+                )
+            ):
+                continue
+        elif event_date is not None:
+            occurrence_day = event_date
+        else:
+            occurrence_day = min(
+                local_now.date()
+                + timedelta(days=(weekday - local_now.date().weekday()) % 7)
+                for weekday in weekdays
+            )
+        start_text = datetime.combine(
+            occurrence_day, datetime.strptime(item["start_time"], "%H:%M").time()
+        ).isoformat()
+        end_text = datetime.combine(
+            occurrence_day, datetime.strptime(item["end_time"], "%H:%M").time()
+        ).isoformat()
+        if not _schedule_time_matches(spoken_times, start_text, end_text):
+            continue
+        candidates.append(
+            {
+                "target_type": "class",
+                "target_id": int(item["id"]),
+                "task_id": None,
+                "target_title": str(item["course"]),
+                "category": "",
+                "target_date": occurrence_day.isoformat(),
+                "start_time": start_text,
+                "end_time": end_text,
+                "is_fixed_class": bool(item.get("is_fixed_class")),
+            }
+        )
+
+    for task in database.get_tasks(include_done=True):
+        task_id = int(task["id"])
+        if task_id in scheduled_task_ids:
+            continue
+        deadline = task.get("deadline")
+        if target_day is not None and deadline and deadline != target_day.isoformat():
+            continue
+        if spoken_times:
+            continue
+        candidates.append(
+            {
+                "target_type": "task",
+                "target_id": task_id,
+                "task_id": task_id,
+                "target_title": str(task["title"]),
+                "category": str(task.get("category") or ""),
+                "target_date": deadline,
+                "start_time": None,
+                "end_time": None,
+                "is_fixed_class": False,
+            }
+        )
+
+    if not utterance_tokens:
+        return {
+            "action": "CANCEL_SCHEDULE",
+            "match_status": "not_found",
+        }
+
+    ranked: list[tuple[float, dict[str, Any]]] = []
+    for candidate in candidates:
+        title_tokens = _schedule_match_tokens(candidate["target_title"])
         if not title_tokens:
             continue
-        overlap = len(title_tokens & spoken_tokens) / len(title_tokens)
-        if overlap >= 0.6:
-            candidates.append((overlap, item))
-    if not candidates:
-        if bangla_question:
-            return f"{date_label} ওই নামে কোনো কাজের রেকর্ড ডাটাবেজে নেই।"
-        return f"No matching task record was found for {target_day:%B %d, %Y}."
+        score = _voice_title_match_score(
+            utterance_tokens,
+            title_tokens,
+            str(candidate.get("category") or ""),
+        )
+        if score < 0.3:
+            continue
+        ranked.append((score, candidate))
 
-    best_score = max(score for score, _item in candidates)
-    best_matches = [item for score, item in candidates if score == best_score]
-    best_matches.sort(key=lambda item: int(item.get("id") or 0))
-    match = best_matches[0]
-    title = str(match.get("title") or "কাজ")
-    task_id = match.get("task_id", match.get("id"))
-    occurrence = next(
-        (
-            item
-            for item in records
-            if item.get("task_id") is not None
-            and int(item["task_id"]) == int(task_id or 0)
-        ),
-        None,
-    )
-    if occurrence is not None:
-        status_text = {
-            "completed": "কমপ্লিট",
-            "incomplete": "অসম্পূর্ণ",
-            "pending": "পেন্ডিং",
-        }.get(str(occurrence.get("status")), "পেন্ডিং")
-        if bangla_question:
-            return (
-                f"হ্যাঁ, {title} {date_label} ডাটাবেজে আছে; "
-                f"এর অবস্থা {status_text}।"
-            )
-        return (
-            f"Yes, {title} is recorded for {target_day:%B %d, %Y} "
-            f"with status {occurrence.get('status', 'pending')}."
-        )
-    if bangla_question:
-        return (
-            f"হ্যাঁ, {title} কাজটি ডাটাবেজে সেভ আছে, তবে "
-            f"{date_label} কোনো নির্ধারিত সময়ের রেকর্ড নেই।"
-        )
-    return (
-        f"Yes, {title} is saved, but no scheduled occurrence is recorded "
-        f"for {target_day:%B %d, %Y}."
-    )
+    if not ranked:
+        return {
+            "action": "CANCEL_SCHEDULE",
+            "match_status": "not_found",
+        }
+    highest_score = max(score for score, _candidate in ranked)
+    matches = [
+        candidate
+        for score, candidate in ranked
+        if abs(score - highest_score) < 0.0001 and score >= 0.3
+    ]
+    if len(matches) != 1:
+        return {
+            "action": "CANCEL_SCHEDULE",
+            "match_status": "ambiguous",
+        }
+    return {
+        "action": "CANCEL_SCHEDULE",
+        "match_status": "matched",
+        **matches[0],
+        "confirmed_fixed": False,
+    }
 
 
 def _classify_local_voice_command(
@@ -1832,6 +2179,17 @@ def _classify_local_voice_command(
 ) -> dict[str, Any]:
     target_day = extract_target_date(question, local_now) or local_now.date()
     add_request = _ADD_SCHEDULE_REQUEST_PATTERN.search(question)
+    if is_schedule_cancel_request(question):
+        return _classify_local_cancel_command(question, local_now)
+    if not add_request and (
+        _is_specific_task_lookup_question(question)
+        or _is_pending_summary_query(question)
+        or _is_history_question(question)
+    ):
+        return _local_action_query(
+            build_local_voice_answer(question, local_now),
+            target_day,
+        )
     if _is_database_record_query(question) and not add_request:
         return _local_action_query(
             _local_database_answer(question, local_now),
@@ -1839,57 +2197,6 @@ def _classify_local_voice_command(
         )
     if is_task_completion_request(question):
         return _match_task_completion(question, local_now)
-
-    cancel_request = re.search(
-        r"\b(?:cancel|delete|remove)\b|(?:ক্যানসেল|বাতিল|ডিলিট|মুছে(?:\s*দাও)?|"
-        r"সরিয়ে\s*দাও|সরিয়ে\s*দাও)",
-        question,
-        re.IGNORECASE,
-    )
-    if cancel_request:
-        target_tokens = _completion_title_tokens(question)
-        spoken_times = _spoken_clock_times(question)
-        candidates: list[tuple[float, dict[str, Any]]] = []
-        for item in database.get_schedules(target_day):
-            if (
-                item.get("task_id") is None
-                or item.get("class_is_fixed")
-                or str(item.get("task_status") or "").casefold()
-                in {"done", "completed"}
-            ):
-                continue
-            title_tokens = _completion_title_tokens(str(item.get("title") or ""))
-            overlap = (
-                len(title_tokens & target_tokens) / len(title_tokens)
-                if title_tokens
-                else 0
-            )
-            if overlap < 0.6 or not _schedule_time_matches(
-                spoken_times,
-                str(item["start_time"]),
-                str(item["end_time"]),
-            ):
-                continue
-            candidates.append((overlap, item))
-        if candidates:
-            highest = max(score for score, _ in candidates)
-            matches = [item for score, item in candidates if score == highest]
-            if len(matches) == 1:
-                item = matches[0]
-                return {
-                    "action": "CANCEL_SCHEDULE",
-                    "target_title": str(item["title"]),
-                    "target_date": target_day.isoformat(),
-                    "confirmed_fixed": False,
-                }
-            return _local_action_query(
-                "একাধিক কাজ মিলে যাচ্ছে। কোন কাজটি বাতিল করব, নাম বা সময় বলো।",
-                target_day,
-            )
-        return _local_action_query(
-            "কোন কাজটি বাতিল করতে চাও বুঝতে পারিনি। কাজের নাম বা সময় বলো।",
-            target_day,
-        )
 
     if add_request:
         title = _local_schedule_title(question)
@@ -1944,6 +2251,7 @@ def _classify_local_voice_command(
             "start_time": start.strftime("%H:%M"),
             "end_time": end.strftime("%H:%M"),
             "priority": priority,
+            "recurrence": _requested_schedule_recurrence(question),
         }
 
     if is_schedule_query(question):
@@ -1955,11 +2263,10 @@ def _classify_local_voice_command(
             ),
             target_day,
         )
-    if re.search(r"[\u0980-\u09ff]", question):
-        reply = "ইন্টারনেট সংযোগ পাওয়া যাচ্ছে না। কাজটি যোগ বা বাতিল করতে নাম ও সময় বলো।"
-    else:
-        reply = "Gemini and Groq are unavailable. Please include a task name and time."
-    return _local_action_query(reply, target_day)
+    return _local_action_query(
+        build_local_voice_answer(question, local_now),
+        target_day,
+    )
 
 
 def is_schedule_query(question: str) -> bool:
@@ -1985,16 +2292,90 @@ def is_schedule_query(question: str) -> bool:
     )
 
 
+def _is_pending_summary_query(question: str) -> bool:
+    lowered = question.casefold()
+    has_pending = bool(
+        re.search(r"\bpending\b", lowered)
+        or re.search(r"(পেন্ডিং|বাকি)", lowered)
+    )
+    asks_for_pending_items = bool(
+        re.search(r"\b(?:summary|dashboard|task|tasks|which|what|how many)\b", lowered)
+        or re.search(
+            r"(কুইক\s*সামারি|সারাংশ|ড্যাশবোর্ড|কাজ|কোন|কত|কয়টা|কয়টা|"
+            r"দেখাচ্ছে|জানাও|কেন|কি\s+জন্য|কী\s+জন্য)",
+            lowered,
+        )
+        or len(lowered.split()) <= 2
+    )
+    return has_pending and asks_for_pending_items
+
+
+def _is_history_question(question: str) -> bool:
+    lowered = question.casefold()
+    asks_history = bool(
+        re.search(r"\bhistory\b|হিস্ট্রি|ইতিহাস", lowered)
+    )
+    asks_status_history = bool(
+        re.search(
+            r"\b(?:completed?|done|incomplete|missed|not done|unfinished)\b|"
+            r"সম্পূর্ণ|কমপ্লিট|অসম্পূর্ণ|হয়নি|হয়নি|হয়েছে|হয়েছে",
+            lowered,
+        )
+    )
+    mentions_task = bool(
+        re.search(r"\b(?:task|tasks|class|classes|work)\b|কাজ|ক্লাস", lowered)
+    )
+    asks_question = bool(
+        re.search(r"\b(?:which|what|when|did|were|was)\b|কোন|কি|কী|কত", lowered)
+    )
+    return asks_history or (asks_status_history and (mentions_task or asks_question))
+
+
+def _is_specific_task_lookup_question(question: str) -> bool:
+    lowered = question.casefold()
+    lookup_phrase = bool(
+        re.search(
+            r"\b(?:database|saved|stored|what time|when|which|where)\b|"
+            r"ডাটাবেজ|ডেটাবেজ|সেভ|সংরক্ষণ|আছে\s*কি|কয়টায়|কয়টায়|"
+            r"কখন|কোন\s+সময়|কোন\s+সময়",
+            lowered,
+        )
+    )
+    mentions_record = bool(
+        re.search(
+            r"\b(?:task|tasks|class|classes|meeting|schedule|routine)\b|"
+            r"কাজ|ক্লাস|মিটিং|রুটিন|শিডিউল|সিডিউল",
+            lowered,
+        )
+    )
+    return (
+        lookup_phrase
+        and (mentions_record or len(_schedule_match_tokens(question)) >= 2)
+        and not _is_history_question(question)
+    )
+
+
+def is_local_information_query(question: str) -> bool:
+    return bool(
+        _is_pending_summary_query(question)
+        or _is_history_question(question)
+        or _is_specific_task_lookup_question(question)
+        or is_schedule_query(question)
+        or _is_database_record_query(question)
+    )
+
+
 def is_voice_mutation_request(text: str) -> bool:
     return bool(
         is_task_completion_request(text)
         or _ADD_SCHEDULE_REQUEST_PATTERN.search(text)
+        or is_schedule_cancel_request(text)
         or re.search(
-            r"\b(?:add|create|edit|change|update|move|reschedule|cancel|delete|"
-            r"remove)\b|\b(?:schedule|book)\s+(?:an?\s+)?(?:class|meeting|"
+            r"\b(?:edit|change|update|move|reschedule)\b|"
+            r"\b(?:schedule|book)\s+(?:an?\s+)?(?:class|meeting|"
             r"study|assignment|project|exam|task)\b|"
             r"(?:এড|যোগ কর|অ্যাড|শিডিউল কর|রাখো|বদল|চেঞ্জ|পরিবর্তন|"
-            r"ক্যানসেল|বাতিল|ডিলিট|মুছে)",
+            r"বদলে দাও)",
             text,
             re.IGNORECASE,
         )
@@ -2309,6 +2690,352 @@ def build_local_schedule_response(
         )
     sentences.append("আমার পরামর্শ, সবচেয়ে জরুরি কাজটি আগে গুছিয়ে নাও")
     return prepare_text_for_tts("। ".join(sentences))
+
+
+def build_local_pending_summary_response(
+    now: datetime | None = None,
+) -> str:
+    local_now = now or datetime.now(TIMEZONE)
+    local_now = (
+        local_now.replace(tzinfo=TIMEZONE)
+        if local_now.tzinfo is None
+        else local_now.astimezone(TIMEZONE)
+    )
+    tasks = [
+        task
+        for task in database.get_tasks(include_done=True)
+        if str(task.get("status") or "").casefold()
+        in {"pending", "incomplete"}
+    ]
+    if not tasks:
+        return "এখন কোনো পেন্ডিং বা অসম্পূর্ণ কাজ নেই।"
+
+    schedules_by_task: dict[int, list[dict[str, Any]]] = {}
+    for schedule in database.get_schedules(include_done=True):
+        task_id = schedule.get("task_id")
+        if task_id is not None:
+            schedules_by_task.setdefault(int(task_id), []).append(schedule)
+
+    pending_count = sum(
+        str(task.get("status") or "").casefold() == "pending"
+        for task in tasks
+    )
+    incomplete_count = len(tasks) - pending_count
+    pending_count_text = str(pending_count).translate(_BANGLA_DIGIT_TRANSLATION)
+    incomplete_count_text = str(incomplete_count).translate(
+        _BANGLA_DIGIT_TRANSLATION
+    )
+    if incomplete_count:
+        total_text = str(len(tasks)).translate(_BANGLA_DIGIT_TRANSLATION)
+        message = (
+            f"এখন তোমার মোট {total_text}টি অসম্পন্ন কাজ আছে, "
+            f"{pending_count_text}টি পেন্ডিং আর {incomplete_count_text}টি "
+            "অসম্পূর্ণ।"
+        )
+    else:
+        message = f"এখন তোমার মোট {pending_count_text}টি কাজ পেন্ডিং আছে।"
+
+    def local_start(schedule: dict[str, Any]) -> datetime:
+        start = datetime.fromisoformat(str(schedule["start_time"]))
+        return (
+            start.replace(tzinfo=TIMEZONE)
+            if start.tzinfo is None
+            else start.astimezone(TIMEZONE)
+        )
+
+    def task_sort_key(task: dict[str, Any]) -> tuple[str, str, int]:
+        schedules = schedules_by_task.get(int(task["id"]), [])
+        if schedules:
+            ordered = sorted(schedules, key=local_start)
+            upcoming = [item for item in ordered if local_start(item) >= local_now]
+            start = local_start((upcoming or ordered)[0]).isoformat()
+            return start[:10], start, int(task["id"])
+        return (
+            str(task.get("deadline") or "9999-12-31"),
+            "",
+            int(task["id"]),
+        )
+
+    for index, task in enumerate(sorted(tasks, key=task_sort_key), start=1):
+        task_id = int(task["id"])
+        schedules = schedules_by_task.get(task_id, [])
+        title = str(task["title"])
+        status = str(task.get("status") or "").casefold()
+        status_text = "অসম্পূর্ণ" if status == "incomplete" else "পেন্ডিং"
+        if schedules:
+            ordered = sorted(schedules, key=local_start)
+            upcoming = [item for item in ordered if local_start(item) >= local_now]
+            schedule = (upcoming or ordered)[0]
+            start = datetime.fromisoformat(str(schedule["start_time"]))
+            end = datetime.fromisoformat(str(schedule["end_time"]))
+            when = (
+                f"{_bangla_date_label(start.date())}, "
+                f"{_spoken_bangla_time_range(start.strftime('%H:%M'), end.strftime('%H:%M'))}"
+            )
+        elif task.get("deadline"):
+            due_day = date.fromisoformat(str(task["deadline"]))
+            when = f"{_bangla_date_label(due_day)}, জমার নির্ধারিত তারিখ"
+        else:
+            when = "নির্ধারিত তারিখ বা সময় নেই"
+        order = str(index).translate(_BANGLA_DIGIT_TRANSLATION)
+        message += f" {order} নম্বর কাজটি {when}, {title}, অবস্থা {status_text}।"
+    message += " সম্পন্ন হিসেবে চিহ্নিত করলে পেন্ডিং সংখ্যা কমবে।"
+    return message
+
+
+def build_local_history_response(
+    question: str,
+    now: datetime | None = None,
+) -> str:
+    local_now = now or datetime.now(TIMEZONE)
+    target_day = extract_target_date(question, local_now) or local_now.date()
+    lowered = question.casefold()
+    wants_incomplete = bool(
+        re.search(
+            r"\b(?:incomplete|missed|not completed|not done|unfinished)\b|"
+            r"অসম্পূর্ণ|হয়নি|হয়নি|সম্পূর্ণ\s*হয়নি|সম্পূর্ণ\s*হয়নি|"
+            r"কমপ্লিট\s*হয়নি|কমপ্লিট\s*হয়নি",
+            lowered,
+        )
+    )
+    wants_completed = bool(
+        re.search(
+            r"\b(?:completed|complete|done|finished)\b|সম্পন্ন|"
+            r"কমপ্লিট|সম্পূর্ণ",
+            lowered,
+        )
+    )
+    statuses = (
+        {"incomplete"}
+        if wants_incomplete and not wants_completed
+        else {"completed"}
+        if wants_completed and not wants_incomplete
+        else {"completed", "incomplete"}
+    )
+    records = [
+        item
+        for item in database.get_daily_history(target_day)
+        if item.get("task_id") is not None and item.get("status") in statuses
+    ]
+    day_label = _bangla_date_label(target_day)
+    if not records:
+        if statuses == {"incomplete"}:
+            return f"{day_label} কোনো কাজ অসম্পূর্ণ হিসেবে রেকর্ড নেই।"
+        if statuses == {"completed"}:
+            return f"{day_label} কোনো সম্পন্ন কাজের রেকর্ড নেই।"
+        return f"{day_label} সম্পন্ন বা অসম্পূর্ণ কাজের ইতিহাস পাওয়া যায়নি।"
+
+    lines = [f"{day_label} কাজের ইতিহাস:"]
+    for item in records:
+        title = str(item.get("title") or "নামহীন কাজ")
+        status_text = (
+            "সম্পন্ন"
+            if item.get("status") == "completed"
+            else "সম্পূর্ণ হয়নি"
+        )
+        if item.get("start_time") and item.get("end_time"):
+            start = datetime.fromisoformat(str(item["start_time"]))
+            end = datetime.fromisoformat(str(item["end_time"]))
+            when = _spoken_bangla_time_range(
+                start.strftime("%H:%M"), end.strftime("%H:%M")
+            )
+            lines.append(f"{title}, {when}, {status_text}")
+        else:
+            lines.append(f"{title}, {status_text}")
+    return "। ".join(lines) + "।"
+
+
+def build_local_task_lookup_response(
+    question: str,
+    now: datetime | None = None,
+) -> str:
+    local_now = now or datetime.now(TIMEZONE)
+    target_day = extract_target_date(question, local_now)
+    spoken_times = _spoken_clock_times(question)
+    query_tokens = _schedule_match_tokens(question)
+    candidates: list[dict[str, Any]] = []
+    scheduled_task_ids: set[int] = set()
+
+    for item in database.get_schedules(include_done=True):
+        if item.get("class_id") is not None:
+            continue
+        start = datetime.fromisoformat(str(item["start_time"]))
+        end = datetime.fromisoformat(str(item["end_time"]))
+        if target_day is not None and start.date() != target_day:
+            continue
+        if not _schedule_time_matches(
+            spoken_times, str(item["start_time"]), str(item["end_time"])
+        ):
+            continue
+        task_id = item.get("task_id")
+        if task_id is not None:
+            scheduled_task_ids.add(int(task_id))
+        task_status = str(item.get("task_status") or "pending").casefold()
+        status = (
+            "incomplete"
+            if task_status == "incomplete"
+            or str(item.get("checkin_status") or "").casefold() == "incomplete"
+            else task_status
+        )
+        candidates.append(
+            {
+                "title": str(item.get("title") or "Scheduled task"),
+                "date": start.date(),
+                "start": start,
+                "end": end,
+                "status": status,
+                "tokens": _schedule_match_tokens(str(item.get("title") or "")),
+            }
+        )
+
+    for task in database.get_tasks(include_done=True):
+        if int(task["id"]) in scheduled_task_ids:
+            continue
+        deadline = task.get("deadline")
+        if target_day is not None and deadline and deadline != target_day.isoformat():
+            continue
+        if spoken_times:
+            continue
+        candidates.append(
+            {
+                "title": str(task["title"]),
+                "date": date.fromisoformat(deadline) if deadline else None,
+                "start": None,
+                "end": None,
+                "status": str(task.get("status") or "pending").casefold(),
+                "tokens": _schedule_match_tokens(str(task["title"])),
+            }
+        )
+
+    for item in database.get_weekly_classes(enabled_only=True):
+        event_date = (
+            date.fromisoformat(str(item["event_date"]))
+            if item.get("event_date")
+            else None
+        )
+        weekdays = {
+            int(value)
+            for value in (item.get("weekdays") or str(item["weekday"])).split(",")
+            if value
+        }
+        if target_day is not None:
+            occurrence_day = target_day
+            if (
+                (event_date and event_date != target_day)
+                or (event_date is None and target_day.weekday() not in weekdays)
+            ):
+                continue
+        elif event_date:
+            occurrence_day = event_date
+        else:
+            occurrence_day = min(
+                local_now.date()
+                + timedelta(days=(weekday - local_now.date().weekday()) % 7)
+                for weekday in weekdays
+            )
+        start = datetime.combine(
+            occurrence_day, datetime.strptime(item["start_time"], "%H:%M").time()
+        )
+        end = datetime.combine(
+            occurrence_day, datetime.strptime(item["end_time"], "%H:%M").time()
+        )
+        if not _schedule_time_matches(
+            spoken_times, start.isoformat(), end.isoformat()
+        ):
+            continue
+        candidates.append(
+            {
+                "title": str(item.get("course") or "Class"),
+                "date": occurrence_day,
+                "start": start,
+                "end": end,
+                "status": "class",
+                "tokens": _schedule_match_tokens(str(item.get("course") or "")),
+            }
+        )
+
+    ranked: list[tuple[float, dict[str, Any]]] = []
+    for candidate in candidates:
+        tokens = candidate["tokens"]
+        if not tokens:
+            continue
+        overlap = len(query_tokens & tokens)
+        query_coverage = overlap / max(len(query_tokens), 1)
+        title_coverage = overlap / len(tokens)
+        if query_coverage >= 0.4 and title_coverage >= 0.35:
+            ranked.append(
+                (
+                    query_coverage * 0.7 + title_coverage * 0.3,
+                    candidate,
+                )
+            )
+    if not ranked:
+        return "ওই নামের কোনো কাজ বা ক্লাস সংরক্ষিত তালিকায় খুঁজে পেলাম না।"
+
+    best_score = max(score for score, _item in ranked)
+    matches = [
+        item for score, item in ranked if abs(score - best_score) < 0.0001
+    ]
+    if len(matches) > 1:
+        titles = " এবং ".join(str(item["title"]) for item in matches[:3])
+        return (
+            f"একাধিক রেকর্ড মিলে যাচ্ছে: {titles}। "
+            "কোনটির সময় বা তারিখ জানতে চাও, সেটি বলো।"
+        )
+
+    item = matches[0]
+    title = str(item["title"])
+    status_text = {
+        "pending": "পেন্ডিং",
+        "incomplete": "অসম্পূর্ণ",
+        "done": "সম্পন্ন",
+        "completed": "সম্পন্ন",
+        "class": "নিয়মিত ক্লাস",
+    }.get(str(item["status"]), str(item["status"]))
+    detail = (
+        f"{_bangla_date_label(item['date'])}"
+        if item["date"] is not None
+        else "তারিখ নির্ধারিত নেই"
+    )
+    if item["start"] and item["end"]:
+        detail += (
+            ", "
+            + _spoken_bangla_time_range(
+                item["start"].strftime("%H:%M"),
+                item["end"].strftime("%H:%M"),
+            )
+        )
+    return (
+        f"হ্যাঁ, {title} ডাটাবেজে আছে; {detail} সময় নির্ধারিত আছে, "
+        f"অবস্থা {status_text}।"
+    )
+
+
+def build_local_voice_answer(
+    question: str,
+    now: datetime | None = None,
+) -> str:
+    local_now = now or datetime.now(TIMEZONE)
+    local_now = (
+        local_now.replace(tzinfo=TIMEZONE)
+        if local_now.tzinfo is None
+        else local_now.astimezone(TIMEZONE)
+    )
+    if _is_specific_task_lookup_question(question):
+        return build_local_task_lookup_response(question, local_now)
+    if _is_pending_summary_query(question):
+        return build_local_pending_summary_response(local_now)
+    if _is_history_question(question):
+        return build_local_history_response(question, local_now)
+    if is_schedule_query(question):
+        return build_local_schedule_response(
+            question,
+            local_now,
+            target_date=extract_target_date(question, local_now),
+        )
+    if _is_database_record_query(question):
+        return _local_database_answer(question, local_now)
+    return "তোমার সংরক্ষিত কাজ, সময়সূচি বা ইতিহাসের তথ্য থেকে উত্তর খুঁজে পেলাম না।"
 
 
 def _speech_recognition_module() -> Any:
@@ -3065,10 +3792,7 @@ def play_listening_chime() -> None:
 
 
 def _speak_reply(text: str, stop_event: threading.Event) -> None:
-    source_text = _clean_tts_text(text)
-    if not source_text:
-        return
-    clean_text = _clean_tts_text(prepare_text_for_tts(source_text))
+    clean_text = prepare_text_for_tts(_clean_tts_text(text))
     if not clean_text:
         return
     has_bangla = re.search(r"[\u0980-\u09ff]", clean_text) is not None
@@ -3099,28 +3823,40 @@ def _speak_reply(text: str, stop_event: threading.Event) -> None:
             ).strip()
             try:
                 _speak_with_elevenlabs(
-                    source_text,
+                    clean_text,
                     voice_id,
                     elevenlabs_key,
                     stop_event,
+                    prepared=True,
                 )
                 return
             except Exception:
                 if stop_event.is_set():
                     return
                 LOGGER.warning(
-                    "ElevenLabs speech failed; falling back to Tanishaa.",
+                    "ElevenLabs speech failed; falling back to Nabanita.",
                     exc_info=True,
                 )
         else:
             LOGGER.warning(
                 "ElevenLabs is selected but no API key is configured; "
-                "using Tanishaa instead."
+                "using Nabanita instead."
             )
-        voice_preference = VOICE_TANISHAA
+        voice_preference = VOICE_NABANITA
     try:
-        _speak_with_edge_tts(source_text, stop_event, voice_preference)
+        _speak_with_edge_tts(
+            clean_text,
+            stop_event,
+            voice_preference,
+            prepared=True,
+        )
         return
+    except asyncio.TimeoutError:
+        if stop_event.is_set():
+            return
+        LOGGER.warning(
+            "edge-TTS speech timed out; trying Google Translate TTS."
+        )
     except Exception:
         if stop_event.is_set():
             return
@@ -3159,13 +3895,16 @@ def _speak_reply(text: str, stop_event: threading.Event) -> None:
 
 def speak_reply(text: str, stop_event: threading.Event) -> None:
     global _VOICE_CAPTURE_BLOCKED_UNTIL
-    _VOICE_SPEECH_ACTIVE.set()
-    try:
-        _speak_reply(text, stop_event)
-    finally:
-        with _VOICE_CAPTURE_LOCK:
-            _VOICE_CAPTURE_BLOCKED_UNTIL = time_module.monotonic() + 1.2
-        _VOICE_SPEECH_ACTIVE.clear()
+    stop_speech()
+    with _SPEAK_REPLY_LOCK:
+        stop_speech()
+        _VOICE_SPEECH_ACTIVE.set()
+        try:
+            _speak_reply(text, stop_event)
+        finally:
+            with _VOICE_CAPTURE_LOCK:
+                _VOICE_CAPTURE_BLOCKED_UNTIL = time_module.monotonic() + 1.2
+            _VOICE_SPEECH_ACTIVE.clear()
 
 
 def initialize_audio() -> bool:
@@ -3425,10 +4164,12 @@ def _speak_with_edge_tts(
     text: str,
     stop_event: threading.Event,
     voice_preference: str = DEFAULT_ASSISTANT_VOICE,
+    *,
+    prepared: bool = False,
 ) -> None:
     import edge_tts
 
-    clean_text = _clean_tts_text(prepare_text_for_tts(_clean_tts_text(text)))
+    clean_text = text if prepared else prepare_text_for_tts(_clean_tts_text(text))
     if not clean_text or stop_event.is_set():
         return
     has_bangla = re.search(r"[\u0980-\u09ff]", clean_text) is not None
@@ -3447,17 +4188,22 @@ def _speak_with_edge_tts(
     async def synthesize(
         path: str, selected_voice: str, chunk: str
     ) -> None:
-        await asyncio.wait_for(
-            edge_tts.Communicate(
-                chunk,
-                selected_voice,
-                rate="-2%",
-                pitch="+3Hz",
-            ).save(path),
-            timeout=5.0,
-        )
+        is_question = chunk.rstrip().endswith("?")
+        try:
+            await asyncio.wait_for(
+                edge_tts.Communicate(
+                    chunk,
+                    selected_voice,
+                    rate="-4%" if is_question else "-6%",
+                    pitch="+8Hz" if is_question else "+5Hz",
+                ).save(path),
+                timeout=5.0,
+            )
+        finally:
+            if sys.platform == "win32":
+                await asyncio.sleep(0.25)
 
-    chunks = _google_tts_text_chunks(clean_text)
+    chunks = _edge_tts_sentence_chunks(clean_text)
     if not chunks:
         return
     with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as audio:
@@ -3508,6 +4254,8 @@ def _speak_with_edge_tts(
                     )
                     return
             _play_assistant_audio(path, stop_event)
+            if index < len(chunks) - 1 and stop_event.wait(0.22):
+                return
     finally:
         try:
             path.unlink()
@@ -3520,10 +4268,12 @@ def _speak_with_elevenlabs(
     voice_id: str,
     api_key: str,
     stop_event: threading.Event,
+    *,
+    prepared: bool = False,
 ) -> None:
     if stop_event.is_set():
         return
-    clean_text = _clean_tts_text(prepare_text_for_tts(text))
+    clean_text = text if prepared else prepare_text_for_tts(text)
     if not clean_text:
         return
     if not voice_id.strip():
@@ -3590,6 +4340,16 @@ def _google_tts_text_chunks(text: str, max_chars: int = 180) -> list[str]:
     if current:
         chunks.append(current)
     return chunks
+
+
+def _edge_tts_sentence_chunks(text: str) -> list[str]:
+    sentences = re.split(r"(?<=[.!?।])\s+|\n+", text.strip())
+    return [
+        chunk
+        for sentence in sentences
+        for chunk in _google_tts_text_chunks(sentence.strip())
+        if chunk
+    ]
 
 
 def _speak_with_google_tts(
@@ -3723,7 +4483,9 @@ def stop_speech() -> None:
     try:
         if channel is not None:
             channel.stop()
-        if music_active and pygame.mixer.get_init():
+        if pygame.mixer.get_init() and (
+            music_active or pygame.mixer.music.get_busy()
+        ):
             pygame.mixer.music.stop()
             pygame.mixer.music.unload()
     except pygame.error:

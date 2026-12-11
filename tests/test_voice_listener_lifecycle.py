@@ -25,6 +25,15 @@ def create_app() -> main.StudyPlannerApp:
 
 
 class VoiceListenerLifecycleTests(unittest.TestCase):
+    def test_windows_uses_selector_loop_policy_for_edge_tts(self) -> None:
+        if main.sys.platform != "win32":
+            self.skipTest("Windows event-loop policy is platform-specific.")
+
+        self.assertIsInstance(
+            main.asyncio.get_event_loop_policy(),
+            main.asyncio.WindowsSelectorEventLoopPolicy,
+        )
+
     def test_wake_only_prompt_shows_thinking_after_follow_up_capture(self) -> None:
         app = create_app()
         app._run_on_ui_thread = Mock(side_effect=lambda callback: callback())
@@ -293,6 +302,33 @@ class VoiceListenerLifecycleTests(unittest.TestCase):
         print_traceback.assert_not_called()
         app._on_wake_error.assert_not_called()
 
+    @patch("main.ash_assistant.listen_for_wake_word")
+    def test_transient_microphone_error_schedules_listener_restart(
+        self, listen: Mock
+    ) -> None:
+        app = create_app()
+        app.root = Mock()
+        app._run_on_ui_thread = Mock(side_effect=lambda callback: callback())
+        app._set_assistant_status = Mock()
+        app._show_assistant_card = Mock()
+
+        def fail_with_microphone_error(*args: object) -> None:
+            on_error = args[4]
+            on_error("Microphone audio capture failed (OSError): device reset")
+
+        listen.side_effect = fail_with_microphone_error
+
+        app._voice_listener_worker(
+            threading.Event(),
+            threading.Event(),
+            threading.Lock(),
+            generation=app.listener_generation,
+            voice_stop=app._voice_stop,
+        )
+
+        app.root.after.assert_called_once_with(1000, app.start_voice_listener)
+        self.assertEqual(app._wake_restart_attempts, 1)
+
     def test_schedule_query_uses_local_response_when_gemini_is_unavailable(
         self,
     ) -> None:
@@ -342,6 +378,125 @@ class VoiceListenerLifecycleTests(unittest.TestCase):
             heard_text="আজকের রুটিন কী?",
         )
         speak.assert_called_once_with(local_response, app._voice_stop)
+
+    def test_pending_summary_uses_local_database_answer_without_gemini_key(
+        self,
+    ) -> None:
+        app = create_app()
+        app._run_on_ui_thread = Mock(side_effect=lambda callback: callback())
+        app._show_assistant_card = Mock()
+        app._set_assistant_status = Mock()
+        app._restore_assistant_status = Mock()
+        response = "এখন দুটি কাজ পেন্ডিং আছে।"
+
+        with (
+            patch(
+                "main.ash_assistant.get_gemini_api_key",
+                side_effect=RuntimeError("no credential store"),
+            ),
+            patch(
+                "main.ash_assistant.build_local_voice_answer",
+                return_value=response,
+            ) as answer_locally,
+            patch("main.ash_assistant.speak_reply") as speak,
+        ):
+            app._answer_voice_question(
+                "কুইক সামারি তে দুইটা পেন্ডিং দেখাচ্ছে",
+                generation=app.listener_generation,
+                listener_stop=app._wake_stop,
+                voice_stop=app._voice_stop,
+                busy_event=app._assistant_busy,
+            )
+
+        answer_locally.assert_called_once()
+        self.assertIn("কুইক সামারি", answer_locally.call_args.args[0])
+        app._show_assistant_card.assert_called_once_with(
+            response,
+            heard_text="কুইক সামারি তে দুইটা পেন্ডিং দেখাচ্ছে",
+        )
+        speak.assert_called_once_with(response, app._voice_stop)
+
+    def test_stopping_current_reply_does_not_disable_future_voice_answers(
+        self,
+    ) -> None:
+        app = create_app()
+        app._run_on_ui_thread = Mock(side_effect=lambda callback: callback())
+        app._show_assistant_card = Mock()
+        app._set_assistant_status = Mock()
+        app._restore_assistant_status = Mock()
+        intent = {"action": "QUERY_SCHEDULE", "response": "ভালো আছি।"}
+
+        def stop_first_reply(_text: str, _stop_event: threading.Event) -> None:
+            if speak.call_count == 1:
+                app._stop_assistant_voice()
+
+        with (
+            patch("main.ash_assistant.get_gemini_api_key", return_value="key"),
+            patch(
+                "main.ash_assistant.classify_voice_command",
+                return_value=intent,
+            ),
+            patch("main.ash_assistant.stop_speech"),
+            patch(
+                "main.ash_assistant.speak_reply",
+                side_effect=stop_first_reply,
+            ) as speak,
+        ):
+            for _ in range(2):
+                app._answer_voice_question(
+                    "আজকে কেমন আছো?",
+                    generation=app.listener_generation,
+                    listener_stop=app._wake_stop,
+                    voice_stop=app._voice_stop,
+                    busy_event=app._assistant_busy,
+                )
+                self.assertFalse(app._voice_stop.is_set())
+
+        self.assertEqual(speak.call_count, 2)
+        self.assertFalse(app._assistant_busy.is_set())
+
+    def test_voice_cancel_skips_gemini_key_lookup(self) -> None:
+        app = create_app()
+        app._run_on_ui_thread = Mock(side_effect=lambda callback: callback())
+        app._show_assistant_card = Mock()
+        app._set_assistant_status = Mock()
+        app._restore_assistant_status = Mock()
+        app._execute_voice_schedule_action = Mock(
+            return_value="হয়ে গেছে! শিডিউলটি বাতিল করেছি।"
+        )
+        intent = {
+            "action": "CANCEL_SCHEDULE",
+            "match_status": "matched",
+            "target_type": "schedule",
+            "target_id": 7,
+            "target_title": "AI Class",
+        }
+
+        with (
+            patch(
+                "main.ash_assistant.get_gemini_api_key",
+                side_effect=AssertionError("cancellation must work offline"),
+            ) as get_key,
+            patch(
+                "main.ash_assistant.classify_voice_command",
+                return_value=intent,
+            ) as classify,
+            patch("main.ash_assistant.speak_reply"),
+        ):
+            app._answer_voice_question(
+                "এই ক্লাস সিডিউলে ডিলিট করো",
+                generation=app.listener_generation,
+                listener_stop=app._wake_stop,
+                voice_stop=app._voice_stop,
+                busy_event=app._assistant_busy,
+            )
+
+        get_key.assert_not_called()
+        self.assertEqual(classify.call_args.args[1], "")
+        app._execute_voice_schedule_action.assert_called_once_with(
+            intent,
+            "এই ক্লাস সিডিউলে ডিলিট করো",
+        )
 
     def test_gemini_failure_diagnostic_is_not_passed_to_the_assistant_card(self) -> None:
         app = create_app()

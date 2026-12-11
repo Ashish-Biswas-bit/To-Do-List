@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
+import calendar as month_calendar
 import logging
 import os
+import sys
 import threading
-import calendar as month_calendar
+import tkinter as tk
 import traceback
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import date, datetime, timedelta
@@ -32,6 +35,9 @@ from ui_components import (
 )
 from scheduler_voice import VoiceNotifier
 from time_utils import format_time_12h
+
+if sys.platform == "win32":
+    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
 
 APP_TITLE = "Life & Routine Planner"
@@ -102,6 +108,26 @@ def _canonical_category(category: str) -> str:
 
 def _is_assignment_category(category: str) -> bool:
     return _canonical_category(category) == "Assignment / Deadline"
+
+
+def _schedule_recurrence_badge(item: dict[str, Any]) -> str | None:
+    record_type = item.get("record_type")
+    if record_type == "class":
+        recurrence = database.normalize_recurrence(item.get("recurrence"))
+        return {
+            "once": "ONE-TIME",
+            "weekly": "WEEKLY",
+            "daily": "DAILY",
+            "custom_days": "CUSTOM DAYS",
+        }[recurrence]
+    if record_type == "schedule" or (
+        record_type == "task"
+        and (item.get("deadline") or item.get("schedule_blocks"))
+    ):
+        return "ONE-TIME"
+    return None
+
+
 SCHEDULE_RECURRENCES = (
     "One-time (Specific Date)",
     "Every Week",
@@ -218,6 +244,8 @@ class StudyPlannerApp:
         self.listener_generation = 0
         self._wake_thread: threading.Thread | None = None
         self._wake_restart_after_stop = False
+        self._wake_restart_attempts = 0
+        self._wake_restart_delay_ms = 100
         self._assistant_card: ctk.CTkToplevel | None = None
         self._assistant_heard_generation = 0
         self._editing_task_id: int | None = None
@@ -272,6 +300,9 @@ class StudyPlannerApp:
         self._build_daily_history_page()
         self._build_settings_page()
         self.root.bind_all("<MouseWheel>", self._on_global_mousewheel)
+        self.root.bind_all(
+            "<Shift-MouseWheel>", self._on_global_shift_mousewheel
+        )
         self.notifier = VoiceNotifier(
             on_event=self._on_reminder,
             on_alarm=self._show_alarm_popup,
@@ -410,6 +441,8 @@ class StudyPlannerApp:
     def _on_global_mousewheel(self, event: Any) -> str | None:
         if self._closing:
             return None
+        if int(getattr(event, "state", 0)) & 0x0001:
+            return None
         pointer_x = int(event.x_root)
         pointer_y = int(event.y_root)
         target = None
@@ -428,11 +461,19 @@ class StudyPlannerApp:
             if left <= pointer_x < right and top <= pointer_y < bottom:
                 target = scrollable
                 break
-        if target is None:
-            return None
-
         units = int(-1 * (event.delta / 120))
-        if units:
+        if target is not None and units:
+            try:
+                first, last = target._parent_canvas.yview()
+            except TclError:
+                first, last = 0.0, 1.0
+            can_scroll_target = not (
+                (units < 0 and first <= 0.001)
+                or (units > 0 and last >= 0.999)
+            )
+        else:
+            can_scroll_target = False
+        if target is not None and units and can_scroll_target:
             if self._wheel_target is target:
                 self._wheel_units += units
             else:
@@ -442,7 +483,56 @@ class StudyPlannerApp:
                 self._wheel_after_id = self.root.after_idle(
                     self._apply_pending_mousewheel
                 )
+            return "break"
+        if units and self._weekly_canvas_contains_pointer(pointer_x, pointer_y):
+            try:
+                self.weekly_canvas.yview_scroll(units, "units")
+            except TclError:
+                LOGGER.debug("Weekly routine canvas closed before scrolling.")
+            return "break"
+        return None
+
+    def _weekly_canvas_contains_pointer(
+        self, pointer_x: int, pointer_y: int
+    ) -> bool:
+        if self.active_page != "Weekly Routine" or not hasattr(
+            self, "weekly_canvas"
+        ):
+            return False
+        try:
+            left = self.weekly_canvas.winfo_rootx()
+            top = self.weekly_canvas.winfo_rooty()
+            right = left + self.weekly_canvas.winfo_width()
+            bottom = top + self.weekly_canvas.winfo_height()
+            return left <= pointer_x < right and top <= pointer_y < bottom
+        except TclError:
+            return False
+
+    def _on_global_shift_mousewheel(self, event: Any) -> str | None:
+        if self._closing:
+            return None
+        pointer_x = int(event.x_root)
+        pointer_y = int(event.y_root)
+        units = int(-1 * (event.delta / 120))
+        if not units or not self._weekly_canvas_contains_pointer(
+            pointer_x, pointer_y
+        ):
+            return None
+        try:
+            self.weekly_canvas.xview_scroll(units, "units")
+        except TclError:
+            LOGGER.debug("Weekly routine canvas closed before horizontal scrolling.")
         return "break"
+
+    def _update_weekly_scrollregion(self, _event: Any = None) -> None:
+        if not hasattr(self, "weekly_canvas"):
+            return
+        try:
+            self.weekly_canvas.configure(
+                scrollregion=self.weekly_canvas.bbox("all")
+            )
+        except TclError:
+            LOGGER.debug("Weekly routine canvas closed before updating its scroll region.")
 
     def _apply_pending_mousewheel(self) -> None:
         target = self._wheel_target
@@ -466,6 +556,7 @@ class StudyPlannerApp:
     def _build_weekly_routine_page(self) -> None:
         page = self._new_page("Weekly Routine")
         page.grid_columnconfigure(0, weight=1)
+        page.grid_columnconfigure(1, weight=0)
         page.grid_rowconfigure(1, weight=1)
         controls = create_card(page, height=48)
         controls.grid(row=0, column=0, sticky="ew", pady=(0, 7))
@@ -500,13 +591,43 @@ class StudyPlannerApp:
             text_color=("gray45", "gray65"),
             font=ctk.CTkFont(size=10),
         ).pack(side="right", padx=10, pady=5)
-        self.weekly_grid = ctk.CTkFrame(
+        self.weekly_canvas = tk.Canvas(
             page,
+            background=self.root._apply_appearance_mode(self.page_background),
+            borderwidth=0,
+            highlightthickness=0,
+            xscrollincrement=18,
+            yscrollincrement=18,
+        )
+        self.weekly_vertical_scrollbar = ctk.CTkScrollbar(
+            page,
+            orientation="vertical",
+            command=self.weekly_canvas.yview,
+        )
+        self.weekly_horizontal_scrollbar = ctk.CTkScrollbar(
+            page,
+            orientation="horizontal",
+            command=self.weekly_canvas.xview,
+        )
+        self.weekly_canvas.configure(
+            yscrollcommand=self.weekly_vertical_scrollbar.set,
+            xscrollcommand=self.weekly_horizontal_scrollbar.set,
+        )
+        self.weekly_canvas.grid(row=1, column=0, sticky="nsew")
+        self.weekly_vertical_scrollbar.grid(row=1, column=1, sticky="ns")
+        self.weekly_horizontal_scrollbar.grid(row=2, column=0, sticky="ew")
+        self.weekly_grid = ctk.CTkFrame(
+            self.weekly_canvas,
             fg_color="transparent",
             corner_radius=0,
         )
-        self.weekly_grid.grid(row=1, column=0, sticky="nsew")
-        self.weekly_grid.bind("<Configure>", self._on_weekly_grid_configure)
+        self._weekly_grid_window = self.weekly_canvas.create_window(
+            (0, 0), window=self.weekly_grid, anchor="nw"
+        )
+        self.weekly_grid.bind("<Configure>", self._update_weekly_scrollregion)
+        self.weekly_canvas.bind(
+            "<Configure>", self._on_weekly_grid_configure
+        )
         self._weekly_grid_width = 0
         self._weekly_resize_after: str | None = None
 
@@ -590,7 +711,7 @@ class StudyPlannerApp:
             header,
             text="Open calendar",
             height=28,
-            width=110,
+            width=95,
             fg_color="transparent",
             border_width=1,
             text_color=("gray25", "gray80"),
@@ -2074,6 +2195,7 @@ class StudyPlannerApp:
             "recurrence",
             "One-time (Specific Date)" if event_date else "Every Week",
         )
+        recurrence = database.recurrence_label(recurrence)
         self.class_recurrence.set(recurrence)
         self._toggle_schedule_date(recurrence)
         if event_date:
@@ -2260,11 +2382,13 @@ class StudyPlannerApp:
 
         for day in days:
             events: list[dict[str, Any]] = []
+            history_by_class_id = database.get_class_history_statuses(day)
             for item in database.get_classes_for_day(day):
                 events.append(
                     {
                         **item,
                         "record_type": "class",
+                        "history_status": history_by_class_id.get(int(item["id"])),
                         "title": item["course"],
                         "start": item["start_time"],
                         "end": item["end_time"],
@@ -2301,7 +2425,20 @@ class StudyPlannerApp:
         for child in self.weekly_grid.winfo_children():
             child.destroy()
 
-        self.weekly_grid.grid_columnconfigure(0, weight=0, minsize=110)
+        canvas_width = self.weekly_canvas.winfo_width()
+        if canvas_width <= 1:
+            canvas_width = max(320, self.root.winfo_width() - 252)
+        available_width = max(320, canvas_width)
+        column_width = max(
+            1,
+            (available_width - 95 - (len(columns) + 1) * 6) / len(columns),
+        )
+        grid_width = int(available_width)
+        self.weekly_canvas.itemconfigure(
+            self._weekly_grid_window,
+            width=grid_width,
+        )
+        self.weekly_grid.grid_columnconfigure(0, weight=0, minsize=95)
         ctk.CTkLabel(
             self.weekly_grid,
             text="DAY",
@@ -2310,7 +2447,10 @@ class StudyPlannerApp:
         ).grid(row=0, column=0, sticky="nsew", padx=3, pady=2)
         for index, column in enumerate(columns, start=1):
             self.weekly_grid.grid_columnconfigure(
-                index, weight=1, uniform="timeslot", minsize=0
+                index,
+                weight=1,
+                uniform="col",
+                minsize=0,
             )
             ctk.CTkLabel(
                 self.weekly_grid,
@@ -2322,19 +2462,7 @@ class StudyPlannerApp:
                 justify="center",
             ).grid(row=0, column=index, sticky="nsew", padx=3, pady=2)
 
-        available_width = max(
-            self.weekly_grid.winfo_width(),
-            max(self.root.winfo_width(), 1000) - 236,
-        )
-        column_width = max(
-            52,
-            (available_width - 116 - len(columns) * 6) / max(len(columns), 1),
-        )
-
         for day_index, (day, events) in enumerate(zip(days, events_by_day), start=1):
-            self.weekly_grid.grid_rowconfigure(
-                day_index, weight=1, uniform="day_row", minsize=48
-            )
             day_name = day.strftime("%A")
             accent = WEEKDAY_COLORS[day_name]
             ctk.CTkLabel(
@@ -2348,7 +2476,7 @@ class StudyPlannerApp:
                 font=ctk.CTkFont(size=10, weight="bold"),
                 justify="left",
                 anchor="w",
-                padx=4,
+                padx=0,
             ).grid(
                 row=day_index,
                 column=0,
@@ -2386,27 +2514,25 @@ class StudyPlannerApp:
                         }
                     )
 
+            row_height = max(
+                48,
+                max((len(group["items"]) for group in groups), default=1) * 40,
+            )
+            self.weekly_grid.grid_rowconfigure(
+                day_index, weight=0, minsize=row_height
+            )
             occupied: set[int] = set()
             for group in groups:
                 start_column = group["start"]
                 span = group["end"] - start_column
                 occupied.update(range(start_column, group["end"]))
-                if len(group["items"]) > 1:
-                    container = ctk.CTkScrollableFrame(
-                        self.weekly_grid,
-                        fg_color="transparent",
-                        corner_radius=0,
-                        height=48,
-                        scrollbar_button_color=("#94a3b8", "#64748b"),
-                        scrollbar_button_hover_color=("#64748b", "#94a3b8"),
-                    )
-                else:
-                    container = ctk.CTkFrame(
-                        self.weekly_grid,
-                        fg_color="transparent",
-                        corner_radius=0,
-                        height=48,
-                    )
+                container = ctk.CTkFrame(
+                    self.weekly_grid,
+                    fg_color="transparent",
+                    corner_radius=0,
+                    height=row_height - 4,
+                )
+                container.grid_propagate(False)
                 container.grid(
                     row=day_index,
                     column=start_column + 1,
@@ -2416,8 +2542,6 @@ class StudyPlannerApp:
                     pady=1,
                 )
                 container.grid_columnconfigure(0, weight=1)
-                if len(group["items"]) > 1:
-                    self._register_scrollable_frame("Weekly Routine", container)
                 for event_index, positioned_event in enumerate(group["items"]):
                     event = positioned_event["event"]
                     is_fixed = bool(event.get("is_fixed_class"))
@@ -2433,7 +2557,7 @@ class StudyPlannerApp:
                         category_dark_background,
                     )
                     display_width = max(
-                        42,
+                        1,
                         column_width * span - 24,
                     )
                     subtitle_parts = [
@@ -2499,6 +2623,14 @@ class StudyPlannerApp:
                         font=ctk.CTkFont(size=9, weight="bold"),
                     )
                     title_label.grid(row=0, column=0, sticky="ew")
+                    recurrence_badge = _schedule_recurrence_badge(event)
+                    if recurrence_badge:
+                        ctk.CTkLabel(
+                            header,
+                            text=recurrence_badge,
+                            text_color=(category_accent, category_accent),
+                            font=ctk.CTkFont(size=7, weight="bold"),
+                        ).grid(row=0, column=1, padx=(2, 0))
                     completion_marker = self._routine_completion_marker(event)
                     if completion_marker is not None:
                         marker_text, marker_color = completion_marker
@@ -2507,7 +2639,11 @@ class StudyPlannerApp:
                             text=marker_text,
                             text_color=marker_color,
                             font=ctk.CTkFont(size=10, weight="bold"),
-                        ).grid(row=0, column=1, padx=(3, 3))
+                        ).grid(
+                            row=0,
+                            column=2 if recurrence_badge else 1,
+                            padx=(3, 3),
+                        )
                     delete_button = ctk.CTkButton(
                         header,
                         text="×",
@@ -2521,7 +2657,11 @@ class StudyPlannerApp:
                             selected
                         ),
                     )
-                    delete_button.grid(row=0, column=2, padx=(2, 0))
+                    delete_button.grid(
+                        row=0,
+                        column=3 if recurrence_badge else 2,
+                        padx=(2, 0),
+                    )
                     subtitle_label = ctk.CTkLabel(
                         tile,
                         text=subtitle,
@@ -2597,16 +2737,24 @@ class StudyPlannerApp:
 
         self._page_dirty.discard("Weekly Routine")
         self.root.update_idletasks()
+        self._update_weekly_scrollregion()
         if self._weekly_resize_after is not None:
             self.root.after_cancel(self._weekly_resize_after)
             self._weekly_resize_after = None
-        self._weekly_grid_width = self.weekly_grid.winfo_width()
+        self._weekly_grid_width = self.weekly_canvas.winfo_width()
 
     @staticmethod
     def _routine_completion_marker(
         event: dict[str, Any],
         now: datetime | None = None,
     ) -> tuple[str, str] | None:
+        if event.get("record_type") == "class":
+            status = str(event.get("history_status") or "").casefold()
+            if status in {"done", "completed"}:
+                return "✓", "#16A34A"
+            if status == "incomplete":
+                return "✗", "#DC2626"
+            return None
         if event.get("record_type") != "schedule" or event.get("task_id") is None:
             return None
         if str(event.get("task_status") or "").casefold() in {"done", "completed"}:
@@ -2762,12 +2910,12 @@ class StudyPlannerApp:
         target_labels: list[str] = []
         self._note_targets = {}
         for item in all_classes:
-            recurrence = item.get("recurrence", "Every Week")
+            recurrence = database.normalize_recurrence(item.get("recurrence"))
             if item.get("event_date"):
                 period = item["event_date"]
-            elif recurrence == "Daily":
+            elif recurrence == "daily":
                 period = "Daily"
-            elif recurrence == "Custom Days":
+            elif recurrence == "custom_days":
                 period = ", ".join(
                     database.DAY_NAMES[int(value)][:3]
                     for value in (item.get("weekdays") or "").split(",")
@@ -2929,10 +3077,12 @@ class StudyPlannerApp:
                 if item.get("event_date"):
                     date_text = date.fromisoformat(item["event_date"]).strftime("%a, %b %d, %Y")
                 else:
-                    recurrence = item.get("recurrence", "Every Week")
-                    if recurrence == "Daily":
+                    recurrence = database.normalize_recurrence(
+                        item.get("recurrence")
+                    )
+                    if recurrence == "daily":
                         date_text = "Daily"
-                    elif recurrence == "Custom Days":
+                    elif recurrence == "custom_days":
                         date_text = " / ".join(
                             database.DAY_NAMES[int(value)][:3]
                             for value in (item.get("weekdays") or "").split(",")
@@ -2959,6 +3109,13 @@ class StudyPlannerApp:
                 fg_color=CARD_SURFACE,
             ).grid(row=0, column=0, sticky="w")
             create_badge(title_row, category, category).grid(row=0, column=1, padx=4)
+            recurrence_badge = _schedule_recurrence_badge(item)
+            if recurrence_badge:
+                create_badge(
+                    title_row,
+                    recurrence_badge,
+                    category,
+                ).grid(row=0, column=2, padx=4)
             if item.get("is_fixed_class"):
                 status_badge = ctk.CTkLabel(
                     title_row,
@@ -2996,7 +3153,11 @@ class StudyPlannerApp:
                 status_badge = create_priority_badge(
                     title_row, item.get("priority", "Medium")
                 )
-            status_badge.grid(row=0, column=2, padx=4)
+            status_badge.grid(
+                row=0,
+                column=3 if recurrence_badge else 2,
+                padx=4,
+            )
             date_row = ctk.CTkFrame(main, fg_color=CARD_SURFACE)
             date_row.grid(row=1, column=0, sticky="w", pady=(3, 0))
             if (
@@ -3505,6 +3666,7 @@ class StudyPlannerApp:
             return
         self.ash_voice_enabled = enabled
         if enabled:
+            self._wake_restart_attempts = 0
             self.ash_enabled_flag.set()
         else:
             self.ash_enabled_flag.clear()
@@ -3551,6 +3713,7 @@ class StudyPlannerApp:
         if current_thread is not None and current_thread.is_alive():
             if self._wake_stop.is_set():
                 self._wake_restart_after_stop = True
+                self._wake_restart_delay_ms = 100
                 self._set_assistant_status("Ash: Restarting...")
             else:
                 self._set_assistant_status("Ash: Listening")
@@ -3631,6 +3794,7 @@ class StudyPlannerApp:
 
         def on_heard(transcript: str) -> None:
             if self._listener_is_active(generation, stop_event):
+                self._wake_restart_attempts = 0
                 self._on_assistant_heard(
                     transcript,
                     generation=generation,
@@ -3676,8 +3840,13 @@ class StudyPlannerApp:
                 and not self._closing
             ):
                 self._wake_restart_after_stop = False
+                restart_delay_ms = self._wake_restart_delay_ms
+                self._wake_restart_delay_ms = 100
                 self._run_on_ui_thread(
-                    lambda: self.root.after(100, self.start_voice_listener)
+                    lambda: self.root.after(
+                        restart_delay_ms,
+                        self.start_voice_listener,
+                    )
                 )
 
     def _listener_generation_is_current(self, generation: int) -> bool:
@@ -3879,13 +4048,40 @@ class StudyPlannerApp:
                 return "একাধিক কাজ মিলে যাচ্ছে। কাজের নাম বা সময়টা আরেকটু স্পষ্ট করে বলো।"
             if match_status == "not_found":
                 return "কোন কাজটি কমপ্লিট হয়েছে বুঝতে পারিনি। কাজের নাম বা সময়টা বলো।"
-            task_id = intent.get("task_id")
-            if isinstance(task_id, bool) or not isinstance(task_id, int):
-                raise ValueError("The voice command did not identify a scheduled task.")
             target_day = self._resolve_voice_schedule_date(
                 intent.get("target_date"),
                 question,
             )
+            if intent.get("target_type") == "class":
+                class_id = intent.get("class_id")
+                if isinstance(class_id, bool) or not isinstance(class_id, int):
+                    raise ValueError("The voice command did not identify a class.")
+                history = next(
+                    (
+                        item
+                        for item in database.get_daily_history(target_day)
+                        if item.get("class_id") is not None
+                        and int(item["class_id"]) == class_id
+                    ),
+                    None,
+                )
+                if history is None:
+                    return "ক্লাসটির আজকের ইতিহাস খুঁজে পেলাম না।"
+                database.set_task_history_status(int(history["id"]), "completed")
+                self._run_on_ui_thread(self.refresh_all)
+                title = str(intent.get("display_title") or intent.get("target_title") or "ক্লাস")
+                target_phrase = (
+                    "আজকের"
+                    if target_day == datetime.now(ash_assistant.TIMEZONE).date()
+                    else "নির্ধারিত"
+                )
+                return (
+                    f"দারুণ! {target_phrase} {title} ক্লাসটি "
+                    "সম্পন্ন হিসেবে রেখেছি।"
+                )
+            task_id = intent.get("task_id")
+            if isinstance(task_id, bool) or not isinstance(task_id, int):
+                raise ValueError("The voice command did not identify a scheduled task.")
             matching_schedule = next(
                 (
                     item
@@ -3967,25 +4163,91 @@ class StudyPlannerApp:
             priority = str(intent.get("priority") or "Medium").title()
             if priority not in database.PRIORITIES:
                 raise ValueError("The voice command returned an invalid priority.")
-            database.create_task_with_schedule(
-                title,
-                start.isoformat(timespec="minutes"),
-                end.isoformat(timespec="minutes"),
-                category,
-                priority,
-                deadline=(
-                    day.isoformat()
-                    if category == "Assignment / Deadline"
-                    else None
-                ),
+            recurrence = database.normalize_recurrence(
+                str(intent.get("recurrence") or "once")
             )
+            if recurrence in {"weekly", "daily"}:
+                weekdays = (
+                    list(range(7))
+                    if recurrence == "daily"
+                    else [day.weekday()]
+                )
+                database.add_weekly_class(
+                    title,
+                    "",
+                    "",
+                    day.weekday(),
+                    start_text,
+                    end.strftime("%H:%M"),
+                    event_type=SCHEDULE_CATEGORIES[category],
+                    priority=priority,
+                    recurrence=recurrence,
+                    weekdays=weekdays,
+                )
+            else:
+                database.create_task_with_schedule(
+                    title,
+                    start.isoformat(timespec="minutes"),
+                    end.isoformat(timespec="minutes"),
+                    category,
+                    priority,
+                    deadline=(
+                        day.isoformat()
+                        if category == "Assignment / Deadline"
+                        else None
+                    ),
+                )
             self._run_on_ui_thread(self.refresh_all)
             spoken_range = ash_assistant._spoken_bangla_time_range(
-                start_text, end_text
+                start_text, end.strftime("%H:%M")
+            )
+            schedule_period = (
+                "প্রতিদিন"
+                if recurrence == "daily"
+                else f"প্রতি {ash_assistant._BANGLA_WEEKDAY_NAMES[day.weekday()]}"
+                if recurrence == "weekly"
+                else f"আজ {ash_assistant._bangla_date_label(day)}"
             )
             return (
-                f"হয়ে গেছে! আজ {ash_assistant._bangla_date_label(day)} "
-                f"{spoken_range} পর্যন্ত {title} শিডিউলে যোগ করে দিয়েছি।"
+                f"হয়ে গেছে! {schedule_period} {spoken_range} পর্যন্ত "
+                f"{title} শিডিউলে যোগ করে দিয়েছি।"
+            )
+
+        if action == "CANCEL_SCHEDULE":
+            match_status = intent.get("match_status", "matched")
+            if match_status == "ambiguous":
+                return "একাধিক রেকর্ড মিলে যাচ্ছে। নামের সঙ্গে তারিখ বা সময়টাও বলো।"
+            if match_status == "not_found":
+                return "ওই নামে কোনো শিডিউল খুঁজে পেলাম না। নাম, তারিখ বা সময় বলো।"
+            if intent.get("target_type") and intent.get("target_id") is not None:
+                selected = {
+                    "record_type": intent["target_type"],
+                    "id": int(intent["target_id"]),
+                    "task_id": intent.get("task_id"),
+                    "title": str(intent.get("target_title") or "কাজ"),
+                }
+            else:
+                target_day = self._resolve_voice_schedule_date(
+                    intent.get("target_date"),
+                    question,
+                )
+                candidates = self._voice_schedule_candidates(target_day)
+                selected = self._match_voice_schedule_target(
+                    candidates,
+                    intent.get("target_title"),
+                )
+            if selected["record_type"] == "class":
+                database.delete_weekly_class(int(selected["id"]))
+            elif selected["record_type"] == "task":
+                database.delete_task(int(selected["id"]))
+            elif selected.get("task_id") is not None:
+                database.delete_task(int(selected["task_id"]))
+            else:
+                database.delete_schedule(int(selected["id"]))
+            self._run_on_ui_thread(self.refresh_all_views)
+            return (
+                f"হয়ে গেছে! আমি তোমার {selected['title']} শিডিউলটি "
+                "ডাটাবেস থেকে বাতিল করে দিয়েছি।"
             )
 
         target_day = self._resolve_voice_schedule_date(
@@ -4003,28 +4265,9 @@ class StudyPlannerApp:
         )
         if selected["is_fixed_class"] and not is_confirmed:
             return (
-                "এটি বিশ্ববিদ্যালয়ের নির্দিষ্ট ক্লাস। পরিবর্তন বা বাতিল করতে "
+                "এটি বিশ্ববিদ্যালয়ের নির্দিষ্ট ক্লাস। পরিবর্তন করতে "
                 "কমান্ডে নিশ্চিত বলুন।"
             )
-
-        if action == "CANCEL_SCHEDULE":
-            is_linked_task = (
-                selected["record_type"] == "schedule"
-                and selected.get("task_id") is not None
-            )
-            if selected["record_type"] == "class":
-                database.delete_weekly_class(int(selected["id"]))
-            elif is_linked_task:
-                database.delete_task(int(selected["task_id"]))
-            else:
-                database.delete_schedule(int(selected["id"]))
-            self._run_on_ui_thread(self.refresh_all)
-            if is_linked_task:
-                return (
-                    f"ঠিক আছে! {selected['title']} কাজটি সময়সূচি ও কাজের তালিকা "
-                    "থেকে মুছে দিয়েছি।"
-                )
-            return f"ঠিক আছে! {selected['title']} সময়সূচি থেকে সরিয়ে দিয়েছি।"
 
         if action != "EDIT_SCHEDULE":
             raise ValueError("The voice command returned an unsupported action.")
@@ -4162,21 +4405,26 @@ class StudyPlannerApp:
             try:
                 api_key = (
                     ""
-                    if ash_assistant.is_task_completion_request(question)
+                    if (
+                        ash_assistant.is_task_completion_request(question)
+                        or ash_assistant.is_schedule_cancel_request(question)
+                    )
                     else ash_assistant.get_gemini_api_key()
                 )
             except RuntimeError:
-                if ash_assistant.is_voice_mutation_request(question):
+                if (
+                    ash_assistant.is_voice_mutation_request(question)
+                    and not ash_assistant.is_schedule_cancel_request(question)
+                ):
                     raise
-                if not ash_assistant.is_schedule_query(question):
+                if not ash_assistant.is_local_information_query(question):
                     raise
                 LOGGER.info(
-                    "Gemini credentials unavailable; answering the schedule query "
+                    "Gemini credentials unavailable; answering from local records "
                     "locally."
                 )
-                response = ash_assistant.build_local_schedule_response(
-                    question,
-                    target_date=ash_assistant.extract_target_date(question),
+                response = ash_assistant.build_local_voice_answer(
+                    question
                 )
             else:
                 try:
@@ -4189,16 +4437,18 @@ class StudyPlannerApp:
                         ),
                     )
                 except ash_assistant.GeminiUnavailableError:
-                    if ash_assistant.is_voice_mutation_request(question):
+                    if (
+                        ash_assistant.is_voice_mutation_request(question)
+                        and not ash_assistant.is_schedule_cancel_request(question)
+                    ):
                         raise
-                    if not ash_assistant.is_schedule_query(question):
+                    if not ash_assistant.is_local_information_query(question):
                         raise
                     LOGGER.info(
-                        "Gemini unavailable; answering the schedule query locally."
+                        "Gemini unavailable; answering from local records."
                     )
-                    response = ash_assistant.build_local_schedule_response(
-                        question,
-                        target_date=ash_assistant.extract_target_date(question),
+                    response = ash_assistant.build_local_voice_answer(
+                        question
                     )
                 else:
                     if intent["action"] == "QUERY_SCHEDULE":
@@ -4256,11 +4506,12 @@ class StudyPlannerApp:
                 )
         finally:
             busy_event.clear()
-            if is_active():
+            if self._listener_is_active(generation, listener_stop):
+                voice_stop.clear()
                 self._run_for_listener(
                     generation,
                     self._restore_assistant_status,
-                    stop_event=voice_stop,
+                    stop_event=listener_stop,
                 )
 
     def _assistant_failed(
@@ -4320,6 +4571,35 @@ class StudyPlannerApp:
         elif stop_event is None:
             stop_event = self._wake_stop
         stop_event.set()
+        lowered_message = message.casefold()
+        recoverable_listener_error = (
+            "microphone" in lowered_message
+            or "listener stopped unexpectedly" in lowered_message
+        )
+        if (
+            recoverable_listener_error
+            and self.ash_voice_enabled
+            and not self._closing
+        ):
+            attempts = getattr(self, "_wake_restart_attempts", 0)
+            if attempts < 5:
+                attempts += 1
+                self._wake_restart_attempts = attempts
+                self._wake_restart_delay_ms = min(
+                    1000 * (2 ** (attempts - 1)),
+                    16000,
+                )
+                self._wake_restart_after_stop = True
+                LOGGER.warning(
+                    "Restarting Ash microphone listener in %.1f seconds "
+                    "(attempt %d/5).",
+                    self._wake_restart_delay_ms / 1000,
+                    attempts,
+                )
+            else:
+                LOGGER.error(
+                    "Ash microphone listener stopped after five recovery attempts."
+                )
         self._run_for_listener(
             generation,
             lambda: self._set_assistant_status("Ash: Error"),
@@ -4493,6 +4773,12 @@ class StudyPlannerApp:
     def _set_theme(self, mode: str) -> None:
         ctk.set_appearance_mode(mode)
         database.set_settings({"appearance": mode})
+        if hasattr(self, "weekly_canvas"):
+            self.weekly_canvas.configure(
+                background=self.root._apply_appearance_mode(
+                    self.page_background
+                )
+            )
         if hasattr(self, "calendar"):
             self._style_calendar()
 
@@ -4539,6 +4825,23 @@ class StudyPlannerApp:
         self._mark_pages_dirty()
         self._refresh_dashboard(refresh_timeline=self.active_page == "Dashboard")
         if self.active_page != "Dashboard":
+            self._refresh_page(self.active_page)
+        if hasattr(self, "notifier"):
+            self._reload_reminder_jobs()
+        self.root.update_idletasks()
+
+    def refresh_all_views(self) -> None:
+        if self._closing:
+            return
+        self._mark_pages_dirty()
+        self._refresh_weekly_routine()
+        self._refresh_classes()
+        self._refresh_dashboard(
+            refresh_timeline=self.active_page == "Dashboard"
+        )
+        for name in ("Weekly Routine", "All Tasks", "Dashboard"):
+            self._page_dirty.discard(name)
+        if self.active_page not in {"Weekly Routine", "All Tasks", "Dashboard"}:
             self._refresh_page(self.active_page)
         if hasattr(self, "notifier"):
             self._reload_reminder_jobs()

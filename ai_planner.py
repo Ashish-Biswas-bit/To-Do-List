@@ -178,7 +178,6 @@ def _ai_order(
             "generationConfig": {
                 "temperature": 0.2,
                 "maxOutputTokens": 800,
-                "thinkingConfig": {"thinkingBudget": 0},
                 "responseMimeType": "application/json",
             },
         }
@@ -193,18 +192,18 @@ def _ai_order(
             response_body = getattr(response, "text", "")
             if (
                 response.status_code == 400
-                and "thinking" in str(response_body).casefold()
+                and "INVALID_ARGUMENT" in str(response_body).upper()
             ):
                 retry_payload = {
                     **request_payload,
                     "generationConfig": {
-                        key: value
-                        for key, value in request_payload["generationConfig"].items()
-                        if key != "thinkingConfig"
+                        "temperature": 0.6,
+                        "maxOutputTokens": 450,
                     },
                 }
                 LOGGER.info(
-                    "Gemini schedule model %s rejected thinkingConfig; retrying without it.",
+                    "Gemini schedule model %s returned INVALID_ARGUMENT; "
+                    "retrying with minimal generation settings.",
                     model_name,
                 )
                 response = requests.post(

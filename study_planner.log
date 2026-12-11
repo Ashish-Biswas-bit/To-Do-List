@@ -5417,3 +5417,192 @@ Please retry in 9h5m20.294504556s.
 2026-12-11 05:01:30,179 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_task_checkin" to job store "default"
 2026-12-11 05:01:30,179 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_task_checkin" to job store "default"
 2026-12-11 05:01:30,181 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 14:20:16,552 INFO apscheduler.scheduler: Scheduler started
+2026-12-11 14:20:16,576 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 14:20:16,581 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 14:20:16,587 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 14:20:16,592 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 14:20:16,599 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 14:20:16,606 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 14:20:16,611 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 14:20:16,617 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 14:20:16,623 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 14:20:16,629 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 14:20:16,636 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 14:20:16,642 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 14:20:16,648 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 14:20:43,612 WARNING ash_assistant: Google Gemini model fallback: HTTP 400 INVALID_ARGUMENT from gemini-3.5-flash-lite: Request contains an invalid argument.
+2026-12-11 14:20:51,738 WARNING ash_assistant: Google Gemini request failed: ReadTimeout: HTTPSConnectionPool(host='generativelanguage.googleapis.com', port=443): Read timed out. (read timeout=8)
+2026-12-11 14:20:51,739 WARNING ash_assistant: Google Gemini unavailable; trying Groq fallback: No Google Gemini model could answer. Last result: ReadTimeout: HTTPSConnectionPool(host='generativelanguage.googleapis.com', port=443): Read timed out. (read timeout=8)
+2026-12-11 14:20:52,244 WARNING ash_assistant: Groq chat fallback failed: Groq returned HTTP 404.
+2026-12-11 14:20:52,246 WARNING ash_assistant: Gemini and Groq are unavailable; using local schedule fallback. No Google Gemini model could answer. Last result: ReadTimeout: HTTPSConnectionPool(host='generativelanguage.googleapis.com', port=443): Read timed out. (read timeout=8)
+2026-12-11 14:21:18,632 WARNING ash_assistant: Google Gemini model fallback: HTTP 400 INVALID_ARGUMENT from gemini-3.5-flash-lite: Request contains an invalid argument.
+2026-12-11 14:21:21,269 WARNING ash_assistant: Google Gemini model fallback: HTTP 503 UNAVAILABLE from gemini-3.8-flash: This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.
+2026-12-11 14:21:21,269 WARNING ash_assistant: Google Gemini unavailable; trying Groq fallback: No Google Gemini model could answer. Last result: HTTP 503 UNAVAILABLE from gemini-3.8-flash: This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.
+2026-12-11 14:21:21,414 WARNING ash_assistant: Groq chat fallback failed: Groq returned HTTP 404.
+2026-12-11 14:21:21,416 WARNING ash_assistant: Gemini and Groq are unavailable; using local schedule fallback. No Google Gemini model could answer. Last result: HTTP 503 UNAVAILABLE from gemini-3.8-flash: This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.
+2026-12-11 14:21:35,994 INFO ash_assistant: Gemini key is unavailable; trying Groq fallback.
+2026-12-11 14:21:36,119 WARNING ash_assistant: Groq chat fallback failed: Groq returned HTTP 404.
+2026-12-11 14:21:36,120 WARNING ash_assistant: Gemini and Groq are unavailable; using local schedule fallback. Google Gemini API key is not configured.
+2026-12-11 14:21:41,202 WARNING ash_assistant: edge-TTS speech failed; trying Google Translate TTS.
+Traceback (most recent call last):
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\site-packages\edge_tts\communicate.py", line 436, in save
+    async for message in self.stream():
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\site-packages\edge_tts\communicate.py", line 405, in stream
+    async for message in self.__stream():
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\site-packages\edge_tts\communicate.py", line 257, in __stream
+    async with (
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\site-packages\aiohttp\client.py", line 1756, in __aenter__
+    self._resp: _RetType_co = await self._coro
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\site-packages\aiohttp\client.py", line 1312, in _ws_connect
+    resp = await self.request(
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\site-packages\aiohttp\client.py", line 900, in _request
+    resp = await handler(req)
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\site-packages\aiohttp\client.py", line 854, in _connect_and_send_request
+    conn = await self._connector.connect(
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\site-packages\aiohttp\connector.py", line 665, in connect
+    proto = await self._create_connection(req, traces, timeout)
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\site-packages\aiohttp\connector.py", line 1263, in _create_connection
+    _, proto = await self._create_direct_connection(req, traces, timeout)
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\site-packages\aiohttp\connector.py", line 1610, in _create_direct_connection
+    transp, proto = await self._wrap_create_connection(
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\site-packages\aiohttp\connector.py", line 1322, in _wrap_create_connection
+    sock = await aiohappyeyeballs.start_connection(
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\site-packages\aiohappyeyeballs\impl.py", line 89, in start_connection
+    sock, _, _ = await _staggered.staggered_race(
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\site-packages\aiohappyeyeballs\_staggered.py", line 155, in staggered_race
+    done = await _wait_one(
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\site-packages\aiohappyeyeballs\_staggered.py", line 36, in _wait_one
+    return await wait_next
+asyncio.exceptions.CancelledError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\asyncio\tasks.py", line 458, in wait_for
+    fut.result()
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 3122, in _speak_reply
+    _speak_with_edge_tts(source_text, stop_event, voice_preference)
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 3472, in _speak_with_edge_tts
+    asyncio.run(synthesize(str(path), selected_voice, chunk))
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\asyncio\runners.py", line 44, in run
+    return loop.run_until_complete(main)
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\asyncio\base_events.py", line 641, in run_until_complete
+    return future.result()
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 3450, in synthesize
+    await asyncio.wait_for(
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\asyncio\tasks.py", line 460, in wait_for
+    raise exceptions.TimeoutError() from exc
+asyncio.exceptions.TimeoutError
+2026-12-11 15:42:03,897 INFO apscheduler.scheduler: Scheduler started
+2026-12-11 15:42:03,909 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 15:42:03,912 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 15:42:03,917 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 15:42:03,919 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 15:42:03,923 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 15:42:03,925 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 15:42:03,928 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 15:42:03,932 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 15:42:03,935 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 15:42:03,939 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 15:42:03,942 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 15:42:03,945 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 15:42:03,949 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 15:42:23,472 WARNING ash_assistant: Google Gemini model fallback: HTTP 400 INVALID_ARGUMENT from gemini-3.5-flash-lite: Request contains an invalid argument.
+2026-12-11 15:42:24,979 WARNING ash_assistant: Google Gemini model fallback: HTTP 503 UNAVAILABLE from gemini-3.8-flash: This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.
+2026-12-11 15:42:24,980 WARNING ash_assistant: Google Gemini unavailable; trying Groq fallback: No Google Gemini model could answer. Last result: HTTP 503 UNAVAILABLE from gemini-3.8-flash: This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.
+2026-12-11 15:42:25,190 WARNING ash_assistant: Groq chat fallback failed: Groq returned HTTP 404.
+2026-12-11 15:42:25,192 WARNING ash_assistant: Gemini and Groq are unavailable; using local schedule fallback. No Google Gemini model could answer. Last result: HTTP 503 UNAVAILABLE from gemini-3.8-flash: This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.
+2026-12-11 15:43:24,965 WARNING ash_assistant: edge-TTS speech timed out; trying Google Translate TTS.
+2026-12-11 15:44:24,455 WARNING ash_assistant: Google Gemini model fallback: HTTP 400 INVALID_ARGUMENT from gemini-3.5-flash-lite: Request contains an invalid argument.
+2026-12-11 15:44:29,156 WARNING ash_assistant: Google Gemini model fallback: HTTP 503 UNAVAILABLE from gemini-3.8-flash: This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.
+2026-12-11 15:44:29,157 WARNING ash_assistant: Google Gemini unavailable; trying Groq fallback: No Google Gemini model could answer. Last result: HTTP 503 UNAVAILABLE from gemini-3.8-flash: This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.
+2026-12-11 15:44:29,297 WARNING ash_assistant: Groq chat fallback failed: Groq returned HTTP 404.
+2026-12-11 15:44:29,299 WARNING ash_assistant: Gemini and Groq are unavailable; using local schedule fallback. No Google Gemini model could answer. Last result: HTTP 503 UNAVAILABLE from gemini-3.8-flash: This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.
+2026-12-11 15:44:34,339 WARNING ash_assistant: edge-TTS speech timed out; trying Google Translate TTS.
+2026-12-11 15:54:02,568 INFO apscheduler.scheduler: Scheduler started
+2026-12-11 15:54:02,582 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 15:54:02,586 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 15:54:02,589 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 15:54:02,592 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 15:54:02,596 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 15:54:02,599 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 15:54:02,604 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 15:54:02,608 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 15:54:02,611 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 15:54:02,615 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 15:54:02,620 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 15:54:02,624 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 15:54:02,627 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 15:54:28,232 WARNING ash_assistant: edge-TTS speech timed out; trying Google Translate TTS.
+2026-12-11 15:54:56,616 INFO ash_assistant: Google Gemini answered using model gemini-3.5-flash-lite
+2026-12-11 15:55:01,922 WARNING ash_assistant: edge-TTS speech timed out; trying Google Translate TTS.
+2026-12-11 17:17:20,570 INFO apscheduler.scheduler: Scheduler started
+2026-12-11 17:17:20,592 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 17:17:20,598 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 17:17:20,604 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 17:17:20,609 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 17:17:20,615 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 17:17:20,621 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 17:17:20,626 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 17:17:20,631 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 17:17:20,638 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 17:17:20,645 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 17:17:20,651 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 17:17:20,658 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 17:17:20,663 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 17:17:41,476 INFO ash_assistant: Google Gemini answered using model gemini-3.5-flash-lite
+2026-12-11 17:17:41,489 ERROR __main__: Ash could not answer the voice question.
+Traceback (most recent call last):
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 1223, in classify_voice_command
+    payload = json.loads(response)
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\json\__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\json\decoder.py", line 340, in decode
+    raise JSONDecodeError("Extra data", s, end)
+json.decoder.JSONDecodeError: Extra data: line 1 column 262 (char 261)
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "E:\My Totel Project\To-Do-List\main.py", line 4431, in _answer_voice_question
+    intent = ash_assistant.classify_voice_command(
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 1225, in classify_voice_command
+    raise RuntimeError("The AI returned an invalid voice action.") from exc
+RuntimeError: The AI returned an invalid voice action.
+2026-12-11 17:18:07,594 INFO ash_assistant: Google Gemini answered using model gemini-3.5-flash-lite
+2026-12-11 17:18:07,758 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_task_checkin" to job store "default"
+2026-12-11 17:18:07,763 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 17:18:50,183 INFO ash_assistant: Google Gemini answered using model gemini-3.5-flash-lite
+2026-12-11 17:18:54,300 INFO apscheduler.scheduler: Added job "VoiceNotifier._fire_alert" to job store "default"
+2026-12-11 17:19:59,235 INFO ash_assistant: Google Gemini answered using model gemini-3.5-flash-lite
+2026-12-11 17:19:59,237 ERROR __main__: Ash could not answer the voice question.
+Traceback (most recent call last):
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 1223, in classify_voice_command
+    payload = json.loads(response)
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\json\__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+  File "C:\Users\A\AppData\Local\Programs\Python\Python310\lib\json\decoder.py", line 340, in decode
+    raise JSONDecodeError("Extra data", s, end)
+json.decoder.JSONDecodeError: Extra data: line 1 column 95 (char 94)
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "E:\My Totel Project\To-Do-List\main.py", line 4431, in _answer_voice_question
+    intent = ash_assistant.classify_voice_command(
+  File "E:\My Totel Project\To-Do-List\ash_assistant.py", line 1225, in classify_voice_command
+    raise RuntimeError("The AI returned an invalid voice action.") from exc
+RuntimeError: The AI returned an invalid voice action.
+2026-12-11 17:20:00,002 INFO apscheduler.executors.default: Running job "VoiceNotifier._fire_alert (trigger: date[2026-12-11 17:20:00 +06], next run at: 2026-12-11 17:20:00 +06)" (scheduled at 2026-12-11 17:20:00+06:00)
+2026-12-11 17:20:00,003 INFO apscheduler.scheduler: Removed job planner-alarm:schedule:49:2026-12-11T17-20+06-00
+2026-12-11 17:20:00,120 INFO apscheduler.executors.default: Job "VoiceNotifier._fire_alert (trigger: date[2026-12-11 17:20:00 +06], next run at: 2026-12-11 17:20:00 +06)" executed successfully
+2026-12-11 17:21:00,950 WARNING ash_assistant: Groq STT request failed (RuntimeError): Groq STT returned a rejected script/noise/repetition transcript.
+2026-12-11 17:21:00,956 WARNING ash_assistant: Ash transcription failed (RuntimeError): Speech recognition service failed: RuntimeError: Groq STT returned a rejected script/noise/repetition transcript.
+2026-12-11 17:21:19,183 INFO apscheduler.scheduler: Removed job planner-alarm:class:1:2026-12-17T09-45+06-00
+2026-12-11 17:21:26,715 WARNING ash_assistant: edge-TTS speech timed out; trying Google Translate TTS.

@@ -38,7 +38,7 @@ class AshAssistantTests(unittest.TestCase):
         self.assertEqual(database.get_settings()["mic_sensitivity"], "1.0")
         self.assertEqual(
             database.get_settings()["assistant_voice"],
-            ash_assistant.VOICE_TANISHAA,
+            ash_assistant.VOICE_NABANITA,
         )
         self.assertEqual(
             database.get_settings()["elevenlabs_voice_id"],
@@ -417,6 +417,37 @@ class AshAssistantTests(unittest.TestCase):
         self.assertIn("সম্পূর্ণ হয়নি", history_answer["response"])
         self.assertEqual(database.get_task(task_id)["status"], "incomplete")
 
+    def test_local_voice_answer_lists_history_and_exact_task_lookup(self) -> None:
+        target_day = date(2026, 12, 1)
+        timezone = ZoneInfo("Asia/Dhaka")
+        _, schedule_id = database.create_task_with_schedule(
+            "Math Practice",
+            datetime.combine(
+                target_day, time(17, 0), tzinfo=timezone
+            ).isoformat(),
+            datetime.combine(
+                target_day, time(17, 30), tzinfo=timezone
+            ).isoformat(),
+            "Study / Reading",
+        )
+        database.set_schedule_checkin_status(schedule_id, "incomplete")
+        now = datetime(2026, 12, 2, 9, 0, tzinfo=timezone)
+
+        history_answer = ash_assistant.build_local_voice_answer(
+            "গতকাল কোন কাজগুলো কমপ্লিট হয়নি?",
+            now,
+        )
+        lookup_answer = ash_assistant.build_local_voice_answer(
+            "ম্যাথ প্র্যাকটিস কয়টায়?",
+            now,
+        )
+
+        self.assertIn("Math Practice", history_answer)
+        self.assertIn("সম্পূর্ণ হয়নি", history_answer)
+        self.assertIn("Math Practice", lookup_answer)
+        self.assertIn("ডাটাবেজে আছে", lookup_answer)
+        self.assertIn("অসম্পূর্ণ", lookup_answer)
+
     def test_voice_classifier_sends_complete_history_inventory_to_gemini(self) -> None:
         target_day = date(2026, 12, 1)
         timezone = ZoneInfo("Asia/Dhaka")
@@ -481,6 +512,82 @@ class AshAssistantTests(unittest.TestCase):
             ),
             [(5, 40, "PM"), (6, 0, "PM")],
         )
+
+    def test_completion_matches_stt_misheard_meeting_by_category_and_date(
+        self,
+    ) -> None:
+        target_day = date(2026, 12, 11)
+        timezone = ZoneInfo("Asia/Dhaka")
+        task_id, _ = database.create_task_with_schedule(
+            "মিনিট রায়ান স্যারের সঙ্গে মিটিং",
+            datetime.combine(
+                target_day, time(14, 0), tzinfo=timezone
+            ).isoformat(),
+            datetime.combine(
+                target_day, time(14, 30), tzinfo=timezone
+            ).isoformat(),
+            "Work / Project",
+        )
+
+        result = ash_assistant.classify_voice_command(
+            "আমি মিনিট ট্রান্সফারের সঙ্গে আজকের মিটিংটা সম্পন্ন করেছি",
+            "",
+            ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL,
+            now=datetime(2026, 12, 11, 15, 0, tzinfo=timezone),
+        )
+
+        self.assertEqual(result["action"], "MARK_COMPLETE")
+        self.assertEqual(result["match_status"], "matched")
+        self.assertEqual(result["task_id"], task_id)
+
+    def test_completion_uses_fuzzy_token_similarity_for_small_typos(self) -> None:
+        target_day = date(2026, 12, 11)
+        timezone = ZoneInfo("Asia/Dhaka")
+        task_id, _ = database.create_task_with_schedule(
+            "Rayan meeting",
+            datetime.combine(
+                target_day, time(14, 0), tzinfo=timezone
+            ).isoformat(),
+            datetime.combine(
+                target_day, time(14, 30), tzinfo=timezone
+            ).isoformat(),
+            "Work / Project",
+        )
+
+        result = ash_assistant.classify_voice_command(
+            "I finished the Ryan meeting today",
+            "",
+            ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL,
+            now=datetime(2026, 12, 11, 15, 0, tzinfo=timezone),
+        )
+
+        self.assertEqual(result["match_status"], "matched")
+        self.assertEqual(result["task_id"], task_id)
+
+    def test_cancel_matches_misheard_meeting_by_category_and_date(self) -> None:
+        target_day = date(2026, 12, 11)
+        timezone = ZoneInfo("Asia/Dhaka")
+        _, schedule_id = database.create_task_with_schedule(
+            "মিনিট রায়ান স্যারের সঙ্গে মিটিং",
+            datetime.combine(
+                target_day, time(14, 0), tzinfo=timezone
+            ).isoformat(),
+            datetime.combine(
+                target_day, time(14, 30), tzinfo=timezone
+            ).isoformat(),
+            "Work / Project",
+        )
+
+        result = ash_assistant.classify_voice_command(
+            "আমি মিনিট ট্রান্সফারের সঙ্গে আজকের মিটিংটা বাতিল করো",
+            "",
+            ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL,
+            now=datetime(2026, 12, 11, 15, 0, tzinfo=timezone),
+        )
+
+        self.assertEqual(result["action"], "CANCEL_SCHEDULE")
+        self.assertEqual(result["match_status"], "matched")
+        self.assertEqual(result["target_id"], schedule_id)
 
     def test_voice_mutation_detection_does_not_treat_schedule_questions_as_commands(
         self,
@@ -685,6 +792,11 @@ class AshAssistantTests(unittest.TestCase):
         self.assertIn(
             "উর্মি ম্যাম",
             ash_assistant.prepare_text_for_tts(response),
+        )
+        self.assertIn("২০২৬", ash_assistant.clean_bangla_response("সাল ২০২৬"))
+        self.assertEqual(
+            ash_assistant.clean_bangla_response("০৫ মিনিট"),
+            "৫ মিনিট",
         )
 
     def test_bangla_cleanup_removes_markdown_and_known_english_fragments(self) -> None:
@@ -1085,8 +1197,7 @@ class AshAssistantTests(unittest.TestCase):
             first_payload["generationConfig"],
             {
                 "temperature": 0.6,
-                "maxOutputTokens": 700,
-                "thinkingConfig": {"thinkingBudget": 0},
+                "maxOutputTokens": 450,
             },
         )
         self.assertEqual(
@@ -1178,7 +1289,10 @@ class AshAssistantTests(unittest.TestCase):
             ash_assistant.requests.ReadTimeout("Gemini read timed out"),
             groq_response,
         ]
-        with patch("ash_assistant.get_groq_stt_key", return_value="gsk-test"):
+        with patch(
+            "ash_assistant.get_groq_stt_key",
+            return_value="  gsk-test  ",
+        ):
             answer = ash_assistant.ask_gemini(
                 "রুটিন সম্পর্কে বলো",
                 "gemini-key",
@@ -1196,7 +1310,17 @@ class AshAssistantTests(unittest.TestCase):
             post.call_args_list[1].args[0],
             ash_assistant.GROQ_CHAT_COMPLETIONS_URL,
         )
+        self.assertEqual(
+            post.call_args_list[1].args[0],
+            "https://api.groq.com/openai/v1/chat/completions",
+        )
         self.assertEqual(post.call_args_list[1].kwargs["timeout"], (4, 10))
+        self.assertEqual(
+            post.call_args_list[1].kwargs["json"]["temperature"], 0.6
+        )
+        self.assertEqual(
+            post.call_args_list[1].kwargs["json"]["max_tokens"], 450
+        )
         self.assertEqual(
             post.call_args_list[1].kwargs["json"]["model"],
             "llama-3.3-70b-versatile",
@@ -1256,13 +1380,82 @@ class AshAssistantTests(unittest.TestCase):
         self.assertEqual(post.call_count, 2)
         local_response.assert_called_once()
 
+    def test_pending_summary_question_lists_pending_and_incomplete_tasks(self) -> None:
+        database.create_task("Math revision", "2026-12-12")
+        database.create_task("Read chapter", "2026-12-13")
+        completed_task_id = database.create_task("Finished essay", "2026-12-10")
+        incomplete_task_id = database.create_task("Missed check-in", "2026-12-11")
+        database.set_task_status(completed_task_id, "Done")
+        database.set_task_status(incomplete_task_id, "incomplete")
+
+        with patch("ash_assistant.get_groq_stt_key", return_value=""):
+            answer = ash_assistant.ask_gemini(
+                "কুইক সামারি তে দুইটা পেন্ডিং দেখাচ্ছে এটা আমাকে জানাও কি জন্য হলো",
+                "",
+                ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL,
+            )
+
+        self.assertIn("মোট ৩টি অসম্পন্ন কাজ", answer)
+        self.assertIn("২টি পেন্ডিং", answer)
+        self.assertIn("১টি অসম্পূর্ণ", answer)
+        self.assertIn("Math revision", answer)
+        self.assertIn("Read chapter", answer)
+        self.assertIn("Missed check-in", answer)
+        self.assertNotIn("Finished essay", answer)
+
+    def test_pending_summary_includes_schedule_date_and_spoken_time(self) -> None:
+        task_id, _schedule_id = database.create_task_with_schedule(
+            "Sleeping time",
+            "2026-12-11T05:00:00+06:00",
+            "2026-12-11T08:00:00+06:00",
+            "Personal / Daily Habit",
+        )
+        database.set_task_status(task_id, "Pending")
+
+        answer = ash_assistant.build_local_pending_summary_response(
+            datetime(2026, 12, 11, 4, 0, tzinfo=ash_assistant.TIMEZONE)
+        )
+
+        self.assertIn("Sleeping time", answer)
+        self.assertIn("শুক্রবার, ১১ ডিসেম্বর", answer)
+        self.assertIn("সকাল ৫টা থেকে ৮টা", answer)
+
+    def test_voice_cancel_classifier_matches_partial_bangla_title_offline(self) -> None:
+        task_id, schedule_id = database.create_task_with_schedule(
+            "AI Class",
+            "2026-12-12T10:00:00+06:00",
+            "2026-12-12T11:00:00+06:00",
+            "Class / Academic",
+        )
+
+        with patch("ash_assistant.ask_gemini") as ask:
+            intent = ash_assistant.classify_voice_command(
+                "এই ক্লাস সিডিউলে ডিলিট করো",
+                "",
+                ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL,
+                now=datetime(2026, 12, 11, 9, 0, tzinfo=ash_assistant.TIMEZONE),
+            )
+
+        self.assertEqual(intent["action"], "CANCEL_SCHEDULE")
+        self.assertEqual(intent["match_status"], "matched")
+        self.assertEqual(intent["target_type"], "schedule")
+        self.assertEqual(intent["target_id"], schedule_id)
+        self.assertEqual(intent["task_id"], task_id)
+        ask.assert_not_called()
+        for phrase in ("বাদ দাও", "মুছে ফেলো", "ক্যানসেল", "remove"):
+            with self.subTest(phrase=phrase):
+                self.assertTrue(ash_assistant.is_schedule_cancel_request(phrase))
+
     @patch("ash_assistant.get_google_gemini_model_chain", return_value=["test-model"])
     @patch("ash_assistant.requests.post")
-    def test_gemini_retries_without_thinking_config_when_rejected(
+    def test_gemini_retries_invalid_argument_with_minimal_config(
         self, post: Mock, _model_chain: Mock
     ) -> None:
         rejected = Mock(status_code=400, reason="Bad Request")
-        rejected.text = "Unknown field thinkingConfig"
+        rejected.text = (
+            '{"error":{"status":"INVALID_ARGUMENT",'
+            '"message":"Request contains an invalid argument."}}'
+        )
         successful = Mock(status_code=200)
         successful.json.return_value = {
             "candidates": [
@@ -1271,22 +1464,31 @@ class AshAssistantTests(unittest.TestCase):
         }
         post.side_effect = [rejected, successful]
 
-        answer = ash_assistant.ask_gemini(
+        answer = ash_assistant._ask_google_gemini(
             "রুটিন বলো",
             "gemini-key",
             "test-model",
-            context="Test schedule",
+            "Test prompt",
+            structured_output=True,
         )
 
         self.assertEqual(answer, "ঠিক আছে।")
         self.assertEqual(post.call_count, 2)
-        self.assertIn(
-            "thinkingConfig",
+        self.assertEqual(
             post.call_args_list[0].kwargs["json"]["generationConfig"],
+            {
+                "temperature": 0.1,
+                "maxOutputTokens": 450,
+                "responseMimeType": "application/json",
+            },
         )
-        self.assertNotIn(
-            "thinkingConfig",
+        self.assertEqual(
             post.call_args_list[1].kwargs["json"]["generationConfig"],
+            {"temperature": 0.6, "maxOutputTokens": 450},
+        )
+        self.assertEqual(
+            post.call_args_list[0].args[0],
+            post.call_args_list[1].args[0],
         )
 
     def test_local_schedule_fallback_uses_correct_spelling_for_free_time(self) -> None:
@@ -1335,7 +1537,22 @@ class AshAssistantTests(unittest.TestCase):
 
         self.assertEqual(intent["title"], "রায়ান স্যারের সঙ্গে মিটিং")
         self.assertEqual(intent["category"], "Work / Project")
+        self.assertEqual(intent["recurrence"], "once")
         ask.assert_called_once()
+
+    def test_casual_greeting_is_short_and_does_not_call_gemini(self) -> None:
+        with patch("ash_assistant.ask_gemini") as ask:
+            response = ash_assistant.classify_voice_command(
+                "তুমি আজকে কেমন আছো",
+                "test-key",
+                ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL,
+                now=datetime(2026, 12, 11, 9, 0, tzinfo=ash_assistant.TIMEZONE),
+            )
+
+        self.assertEqual(response["action"], "QUERY_SCHEDULE")
+        self.assertEqual(response["response"].count("!"), 1)
+        self.assertNotIn("রুটিন", response["response"])
+        ask.assert_not_called()
 
     def test_local_voice_fallback_parses_add_and_cancel_from_sqlite(self) -> None:
         now = datetime(2026, 12, 9, 12, 0, tzinfo=ZoneInfo("Asia/Dhaka"))
@@ -1356,6 +1573,14 @@ class AshAssistantTests(unittest.TestCase):
         self.assertEqual(english_add_action["action"], "ADD_SCHEDULE")
         self.assertEqual(english_add_action["start_time"], "17:00")
         self.assertEqual(english_add_action["end_time"], "18:00")
+        self.assertEqual(english_add_action["recurrence"], "once")
+
+        weekly_action = ash_assistant._classify_local_voice_command(
+            "প্রতি শুক্রবার রাত ৮টা থেকে ৯টা পর্যন্ত মিটিং যোগ করো",
+            datetime(2026, 12, 9, 12, 0, tzinfo=ZoneInfo("Asia/Dhaka")),
+        )
+        self.assertEqual(weekly_action["recurrence"], "weekly")
+        self.assertEqual(weekly_action["date"], "2026-12-11")
 
         scheduled_day = date(2026, 12, 10)
         database.create_task_with_schedule(
@@ -1865,11 +2090,13 @@ class AshAssistantTests(unittest.TestCase):
         try:
             with (
                 patch("ash_assistant._speak_reply") as speak,
+                patch("ash_assistant.stop_speech") as stop_audio,
                 patch("ash_assistant.time_module.monotonic", return_value=123.0),
             ):
                 ash_assistant.speak_reply("Hello", threading.Event())
 
             speak.assert_called_once()
+            self.assertEqual(stop_audio.call_count, 2)
             self.assertFalse(ash_assistant._VOICE_SPEECH_ACTIVE.is_set())
             self.assertEqual(ash_assistant._VOICE_CAPTURE_BLOCKED_UNTIL, 124.2)
         finally:
@@ -1947,7 +2174,7 @@ class AshAssistantTests(unittest.TestCase):
         ):
             ash_assistant._speak_with_edge_tts("আপনার ক্লাস সকাল ১০টায়", threading.Event())
 
-        self.assertEqual(selected_voices, [ash_assistant.VOICE_TANISHAA])
+        self.assertEqual(selected_voices, [ash_assistant.VOICE_NABANITA])
 
     def test_tts_normalizer_translates_times_terms_and_markdown(self) -> None:
         normalized = ash_assistant.prepare_text_for_tts(
@@ -2042,8 +2269,8 @@ class AshAssistantTests(unittest.TestCase):
         speech_text, voice, options = requests[0]
         self.assertIn("মেশিন লার্নিং", speech_text)
         self.assertIn("সকাল ১০টা ২০ মিনিট", speech_text)
-        self.assertEqual(voice, ash_assistant.VOICE_TANISHAA)
-        self.assertEqual(options, {"rate": "-2%", "pitch": "+3Hz"})
+        self.assertEqual(voice, ash_assistant.VOICE_NABANITA)
+        self.assertEqual(options, {"rate": "-6%", "pitch": "+5Hz"})
 
     def test_edge_tts_plays_each_chunk_before_synthesizing_the_next(self) -> None:
         events: list[str] = []
@@ -2081,7 +2308,7 @@ class AshAssistantTests(unittest.TestCase):
                 selected_voices.append(voice)
 
             async def save(self, path: str) -> None:
-                if selected_voices[-1] == ash_assistant.VOICE_TANISHAA:
+                if selected_voices[-1] == ash_assistant.VOICE_NABANITA:
                     raise no_audio_received("No audio")
                 Path(path).write_bytes(b"mp3 data")
 
@@ -2110,7 +2337,7 @@ class AshAssistantTests(unittest.TestCase):
 
         self.assertEqual(
             selected_voices,
-            [ash_assistant.VOICE_TANISHAA, ash_assistant.VOICE_NABANITA],
+            [ash_assistant.VOICE_NABANITA, ash_assistant.VOICE_TANISHAA],
         )
         music.load.assert_called_once()
 
@@ -2138,7 +2365,53 @@ class AshAssistantTests(unittest.TestCase):
 
         self.assertEqual(selected_voices, [ash_assistant.VOICE_NABANITA])
 
-    def test_speak_reply_falls_back_to_tanishaa_after_elevenlabs_failure(self) -> None:
+    def test_edge_tts_uses_question_and_statement_prosody(self) -> None:
+        requests: list[dict[str, str]] = []
+
+        class FakeCommunicate:
+            def __init__(self, _text: str, _voice: str, **options: str) -> None:
+                requests.append(options)
+
+            async def save(self, path: str) -> None:
+                Path(path).write_bytes(b"mp3 data")
+
+        with (
+            patch.dict("sys.modules", {"edge_tts": SimpleNamespace(
+                Communicate=FakeCommunicate
+            )}),
+            patch("ash_assistant._play_assistant_audio"),
+        ):
+            ash_assistant._speak_with_edge_tts(
+                "প্রথম বাক্য। এটা কি প্রশ্ন?",
+                threading.Event(),
+                ash_assistant.VOICE_NABANITA,
+            )
+
+        self.assertEqual(
+            requests,
+            [
+                {"rate": "-6%", "pitch": "+5Hz"},
+                {"rate": "-4%", "pitch": "+8Hz"},
+            ],
+        )
+
+    def test_speak_reply_prepares_text_once_before_edge_tts(self) -> None:
+        stop_event = threading.Event()
+        with (
+            patch("ash_assistant.prepare_text_for_tts", return_value="prepared") as prepare,
+            patch("ash_assistant._speak_with_edge_tts") as edge_tts,
+        ):
+            ash_assistant._speak_reply("raw reply", stop_event)
+
+        prepare.assert_called_once_with("raw reply")
+        edge_tts.assert_called_once_with(
+            "prepared",
+            stop_event,
+            ash_assistant.VOICE_NABANITA,
+            prepared=True,
+        )
+
+    def test_speak_reply_falls_back_to_nabanita_after_elevenlabs_failure(self) -> None:
         database.set_settings({"assistant_voice": ash_assistant.VOICE_ELEVENLABS})
         edge_call = Mock()
 
@@ -2155,8 +2428,23 @@ class AshAssistantTests(unittest.TestCase):
 
         self.assertEqual(
             edge_call.call_args.args[2],
-            ash_assistant.VOICE_TANISHAA,
+            ash_assistant.VOICE_NABANITA,
         )
+
+    def test_edge_tts_timeout_uses_google_tts_without_traceback(self) -> None:
+        with (
+            patch(
+                "ash_assistant._speak_with_edge_tts",
+                side_effect=ash_assistant.asyncio.TimeoutError,
+            ),
+            patch("ash_assistant._speak_with_google_tts") as google_tts,
+            self.assertLogs("ash_assistant", level="WARNING") as logs,
+        ):
+            ash_assistant.speak_reply("Hello there", threading.Event())
+
+        google_tts.assert_called_once()
+        self.assertIn("edge-TTS speech timed out", "\n".join(logs.output))
+        self.assertNotIn("Traceback", "\n".join(logs.output))
 
     def test_elevenlabs_request_uses_multilingual_model_and_voice_settings(self) -> None:
         response = Mock(content=b"mp3 data")

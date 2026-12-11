@@ -2,11 +2,12 @@ import tempfile
 import unittest
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import ash_assistant
 import database
-from main import LIFE_TIME_BLOCKS, StudyPlannerApp
+from main import LIFE_TIME_BLOCKS, StudyPlannerApp, _schedule_recurrence_badge
 from scheduler_voice import VoiceNotifier
 
 
@@ -80,6 +81,71 @@ class WeeklyRoutineDatabaseTests(unittest.TestCase):
         self.assertIn(second_task, {int(item["task_id"]) for item in schedules})
         self.assertIn(first_schedule, {int(item["id"]) for item in schedules})
         self.assertIn(second_schedule, {int(item["id"]) for item in schedules})
+
+    def test_weekly_and_one_time_occurrences_are_separate_and_date_scoped(self) -> None:
+        target_day = date.today() + timedelta(days=1)
+        weekly_id = database.add_weekly_class(
+            "Recurring history test",
+            "",
+            "",
+            target_day.weekday(),
+            "18:00",
+            "18:30",
+            recurrence="weekly",
+            weekdays=[target_day.weekday()],
+        )
+        one_time_id = database.add_weekly_class(
+            "One-time history test",
+            "",
+            "",
+            target_day.weekday(),
+            "19:00",
+            "19:30",
+            specific_date=target_day,
+            recurrence="once",
+        )
+
+        weekly_row = next(
+            item
+            for item in database.get_weekly_classes(enabled_only=False)
+            if int(item["id"]) == weekly_id
+        )
+        one_time_row = next(
+            item
+            for item in database.get_weekly_classes(enabled_only=False)
+            if int(item["id"]) == one_time_id
+        )
+        self.assertEqual(weekly_row["recurrence"], "weekly")
+        self.assertEqual(one_time_row["recurrence"], "once")
+        self.assertEqual(one_time_row["event_date"], target_day.isoformat())
+        self.assertEqual(
+            _schedule_recurrence_badge(
+                {**one_time_row, "record_type": "class"}
+            ),
+            "ONE-TIME",
+        )
+        self.assertIn(
+            one_time_id,
+            {int(item["id"]) for item in database.get_classes_for_day(target_day)},
+        )
+        self.assertNotIn(
+            one_time_id,
+            {
+                int(item["id"])
+                for item in database.get_classes_for_day(target_day + timedelta(days=7))
+            },
+        )
+
+        today_history = database.get_daily_history(target_day)
+        weekly_history = next(
+            item for item in today_history if item["class_id"] == weekly_id
+        )
+        database.set_task_history_status(int(weekly_history["id"]), "completed")
+        next_week_history = database.get_daily_history(target_day + timedelta(days=7))
+        next_week_occurrence = next(
+            item for item in next_week_history if item["class_id"] == weekly_id
+        )
+        self.assertEqual(next_week_occurrence["status"], "pending")
 
     def test_fixed_class_edit_is_preserved_without_reseeding_original(self) -> None:
         fixed_class = next(
@@ -189,6 +255,8 @@ class WeeklyRoutineDatabaseTests(unittest.TestCase):
         self.assertEqual(schedule["task_course"], "Computer Vision")
         self.assertEqual(schedule["task_teacher"], "Tasin Sir")
         self.assertEqual(schedule["task_description"], "Review the lecture notes")
+        self.assertEqual(schedule["recurrence"], "once")
+        self.assertEqual(schedule["target_date"], date.today().isoformat())
 
     def test_completed_and_incomplete_schedule_history_remains_visible(self) -> None:
         start = datetime.combine(date.today(), time(18, 0))
@@ -256,6 +324,7 @@ class WeeklyRoutineActionTests(unittest.TestCase):
         app = StudyPlannerApp.__new__(StudyPlannerApp)
         app._confirm = Mock(return_value=True)
         app.refresh_all = Mock()
+        app.refresh_all_views = Mock()
         app._refresh_classes = Mock()
         app._show_error = Mock()
         app._run_on_ui_thread = Mock(side_effect=lambda callback: callback())
@@ -392,14 +461,39 @@ class WeeklyRoutineActionTests(unittest.TestCase):
 
         self.assertIsNone(database.get_schedule(schedule_id))
         self.assertIsNone(database.get_task(task_id))
-        self.assertIn("কাজের তালিকা থেকে মুছে দিয়েছি", cancel_response)
+        self.assertIn("ডাটাবেস থেকে বাতিল করে দিয়েছি", cancel_response)
         database.initialize_database()
         self.assertNotIn(
             "Voice project",
             [task["title"] for task in database.get_tasks(include_done=False)],
         )
         self.assertIsNone(database.get_schedule(schedule_id))
-        self.assertEqual(app.refresh_all.call_count, 3)
+        self.assertEqual(app.refresh_all.call_count, 2)
+        app.refresh_all_views.assert_called_once_with()
+
+    def test_voice_cancel_fuzzy_match_deletes_task_and_schedule_without_api(self) -> None:
+        task_id, schedule_id = database.create_task_with_schedule(
+            "AI Class",
+            "2026-12-12T10:00:00+06:00",
+            "2026-12-12T11:00:00+06:00",
+            "Class / Academic",
+        )
+        app = self._app()
+        utterance = "এই ক্লাস সিডিউলে ডিলিট করো"
+        intent = ash_assistant.classify_voice_command(
+            utterance,
+            "",
+            ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL,
+            now=datetime(2026, 12, 11, 9, 0, tzinfo=ash_assistant.TIMEZONE),
+        )
+
+        response = app._execute_voice_schedule_action(intent, utterance)
+
+        self.assertIsNone(database.get_task(task_id))
+        self.assertIsNone(database.get_schedule(schedule_id))
+        self.assertIn("AI Class", response)
+        self.assertIn("ডাটাবেস থেকে বাতিল করে দিয়েছি", response)
+        app.refresh_all_views.assert_called_once_with()
 
     def test_mixed_bangla_add_command_saves_and_confirms_exact_schedule(self) -> None:
         utterance = (
@@ -425,6 +519,8 @@ class WeeklyRoutineActionTests(unittest.TestCase):
         self.assertEqual(schedule["category"], "Class / Academic")
         self.assertEqual(schedule["start_time"][11:16], "06:00")
         self.assertEqual(schedule["end_time"][11:16], "07:00")
+        self.assertEqual(schedule["recurrence"], "once")
+        self.assertEqual(schedule["target_date"], scheduled_day.isoformat())
         self.assertIn("শুক্রবার", response)
         self.assertIn("সকাল ৬টা থেকে ৭টা", response)
         self.assertIn("যোগ করে দিয়েছি", response)
@@ -570,7 +666,89 @@ class WeeklyRoutineActionTests(unittest.TestCase):
         self.assertIsNone(schedule["class_id"])
         self.assertFalse(schedule["class_is_fixed"])
 
-    def test_voice_cancel_protects_fixed_class_without_confirmation(self) -> None:
+    def test_voice_weekly_schedule_is_saved_as_recurring_class(self) -> None:
+        today = date.today()
+        days_until_friday = (4 - today.weekday()) % 7 or 7
+        friday = today + timedelta(days=days_until_friday)
+        app = self._app()
+
+        response = app._execute_voice_schedule_action(
+            {
+                "action": "ADD_SCHEDULE",
+                "title": "Weekly meeting",
+                "category": "Work / Project",
+                "date": friday.isoformat(),
+                "start_time": "20:00",
+                "end_time": "20:30",
+                "priority": "Medium",
+                "recurrence": "weekly",
+            },
+            "প্রতি শুক্রবার রাত ৮টা থেকে ৮টা ৩০ মিনিট পর্যন্ত মিটিং যোগ করো",
+        )
+
+        saved = next(
+            item
+            for item in database.get_classes_for_day(friday)
+            if item["course"] == "Weekly meeting"
+        )
+        self.assertEqual(saved["recurrence"], "weekly")
+        self.assertIsNone(saved["event_date"])
+        self.assertIn(
+            int(saved["id"]),
+            {
+                int(item["id"])
+                for item in database.get_classes_for_day(friday + timedelta(days=7))
+            },
+        )
+        self.assertIn("প্রতি শুক্রবার", response)
+        self.assertEqual(
+            _schedule_recurrence_badge({**saved, "record_type": "class"}),
+            "WEEKLY",
+        )
+
+    def test_voice_completion_records_only_this_weekly_occurrence(self) -> None:
+        target_day = date.today()
+        class_id = database.add_weekly_class(
+            "এআই ক্লাস",
+            "",
+            "",
+            target_day.weekday(),
+            "10:00",
+            "11:00",
+            recurrence="weekly",
+            weekdays=[target_day.weekday()],
+        )
+        utterance = "আজকের এআই ক্লাসটা সম্পন্ন করেছি"
+        now = datetime.combine(
+            target_day,
+            time(12, 0),
+            tzinfo=ash_assistant.TIMEZONE,
+        )
+        intent = ash_assistant.classify_voice_command(
+            utterance,
+            "",
+            ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL,
+            now=now,
+        )
+
+        app = self._app()
+        response = app._execute_voice_schedule_action(intent, utterance)
+
+        current = next(
+            item
+            for item in database.get_daily_history(target_day)
+            if item["class_id"] == class_id
+        )
+        next_week = next(
+            item
+            for item in database.get_daily_history(target_day + timedelta(days=7))
+            if item["class_id"] == class_id
+        )
+        self.assertEqual(current["status"], "completed")
+        self.assertEqual(next_week["status"], "pending")
+        self.assertIn("সম্পন্ন হিসেবে", response)
+
+    def test_explicit_voice_cancel_deletes_fixed_class(self) -> None:
         fixed_class = next(
             item
             for item in database.get_weekly_classes()
@@ -594,9 +772,75 @@ class WeeklyRoutineActionTests(unittest.TestCase):
         remaining_ids = {
             int(item["id"]) for item in database.get_classes_for_day(event_day)
         }
-        self.assertIn(int(fixed_class["id"]), remaining_ids)
-        self.assertIn("নিশ্চিত", response)
-        app.refresh_all.assert_not_called()
+        self.assertNotIn(int(fixed_class["id"]), remaining_ids)
+        self.assertIn("ডাটাবেস থেকে বাতিল করে দিয়েছি", response)
+        app.refresh_all_views.assert_called_once_with()
+
+    def test_weekly_routine_mousewheel_scrolls_the_whole_matrix(self) -> None:
+        app = StudyPlannerApp.__new__(StudyPlannerApp)
+        app._closing = False
+        app.active_page = "Weekly Routine"
+        app._scrollable_frames = []
+        app.weekly_canvas = Mock()
+        app.weekly_canvas.winfo_rootx.return_value = 100
+        app.weekly_canvas.winfo_rooty.return_value = 200
+        app.weekly_canvas.winfo_width.return_value = 500
+        app.weekly_canvas.winfo_height.return_value = 400
+        event = SimpleNamespace(
+            x_root=150,
+            y_root=250,
+            delta=-120,
+            state=0,
+        )
+
+        result = app._on_global_mousewheel(event)
+
+        self.assertEqual(result, "break")
+        app.weekly_canvas.yview_scroll.assert_called_once_with(1, "units")
+
+    def test_shift_mousewheel_scrolls_weekly_matrix_horizontally(self) -> None:
+        app = StudyPlannerApp.__new__(StudyPlannerApp)
+        app._closing = False
+        app.active_page = "Weekly Routine"
+        app.weekly_canvas = Mock()
+        app.weekly_canvas.winfo_rootx.return_value = 100
+        app.weekly_canvas.winfo_rooty.return_value = 200
+        app.weekly_canvas.winfo_width.return_value = 500
+        app.weekly_canvas.winfo_height.return_value = 400
+        event = SimpleNamespace(
+            x_root=150,
+            y_root=250,
+            delta=120,
+        )
+
+        result = app._on_global_shift_mousewheel(event)
+
+        self.assertEqual(result, "break")
+        app.weekly_canvas.xview_scroll.assert_called_once_with(-1, "units")
+
+    def test_refresh_all_views_refreshes_schedule_tasks_dashboard_and_alarms(
+        self,
+    ) -> None:
+        app = StudyPlannerApp.__new__(StudyPlannerApp)
+        app._closing = False
+        app.active_page = "Dashboard"
+        app._page_dirty = set()
+        app._mark_pages_dirty = Mock()
+        app._refresh_weekly_routine = Mock()
+        app._refresh_classes = Mock()
+        app._refresh_dashboard = Mock()
+        app.notifier = Mock()
+        app.root = Mock()
+
+        app.refresh_all_views()
+
+        app._refresh_weekly_routine.assert_called_once_with()
+        app._refresh_classes.assert_called_once_with()
+        app._refresh_dashboard.assert_called_once_with(
+            refresh_timeline=True
+        )
+        app.notifier.reload_jobs.assert_called_once_with()
+        app.root.update_idletasks.assert_called_once_with()
 
     def test_navigation_raises_cached_page_and_refreshes_only_when_dirty(self) -> None:
         app = StudyPlannerApp.__new__(StudyPlannerApp)
@@ -634,6 +878,7 @@ class WeeklyRoutineActionTests(unittest.TestCase):
     def test_root_mousewheel_scrolls_weekly_busy_cells(self) -> None:
         callbacks = []
         canvas = Mock()
+        canvas.yview.return_value = (0.2, 0.5)
 
         class FakeScrollable:
             _parent_canvas = canvas

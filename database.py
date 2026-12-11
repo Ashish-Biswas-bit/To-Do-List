@@ -93,12 +93,41 @@ DEFAULT_SETTINGS = {
     "appearance": "System",
     "display_name": "Ashish",
     "gemini_model": "gemini-3.5-flash-lite",
-    "assistant_voice": "bn-IN-TanishaaNeural",
+    "assistant_voice": "bn-BD-NabanitaNeural",
     "elevenlabs_voice_id": "EXAVITQu4vr4xnSDxMaL",
     "ash_voice_enabled": "1",
     "ash_direct_conversation_enabled": "0",
     "mic_sensitivity": "1.0",
 }
+RECURRENCE_LABELS = {
+    "once": "One-time (Specific Date)",
+    "weekly": "Every Week",
+    "daily": "Daily",
+    "custom_days": "Custom Days",
+}
+_RECURRENCE_ALIASES = {
+    "once": "once",
+    "one-time": "once",
+    "one-time (specific date)": "once",
+    "weekly": "weekly",
+    "every week": "weekly",
+    "daily": "daily",
+    "custom": "custom_days",
+    "custom_days": "custom_days",
+    "custom days": "custom_days",
+}
+
+
+def normalize_recurrence(recurrence: str | None) -> str:
+    value = str(recurrence or "weekly").strip().casefold()
+    try:
+        return _RECURRENCE_ALIASES[value]
+    except KeyError as exc:
+        raise ValueError("Choose a supported recurrence.") from exc
+
+
+def recurrence_label(recurrence: str | None) -> str:
+    return RECURRENCE_LABELS[normalize_recurrence(recurrence)]
 
 
 def _connect() -> sqlite3.Connection:
@@ -169,7 +198,7 @@ def initialize_database() -> None:
             ("event_type", "TEXT NOT NULL DEFAULT 'class'"),
             ("priority", "TEXT NOT NULL DEFAULT 'Medium'"),
             ("description", "TEXT NOT NULL DEFAULT ''"),
-            ("recurrence", "TEXT NOT NULL DEFAULT 'Every Week'"),
+            ("recurrence", "TEXT NOT NULL DEFAULT 'weekly'"),
             ("weekdays", "TEXT"),
             ("all_day", "INTEGER NOT NULL DEFAULT 0"),
         ):
@@ -189,6 +218,29 @@ def initialize_database() -> None:
         )
         connection.execute(
             "UPDATE weekly_classes SET event_type='project' WHERE event_type='task'"
+        )
+        connection.execute(
+            """
+            UPDATE weekly_classes
+            SET recurrence=CASE lower(trim(recurrence))
+                WHEN 'every week' THEN 'weekly'
+                WHEN 'one-time (specific date)' THEN 'once'
+                WHEN 'one-time' THEN 'once'
+                WHEN 'daily' THEN 'daily'
+                WHEN 'custom days' THEN 'custom_days'
+                WHEN 'custom_days' THEN 'custom_days'
+                WHEN 'weekly' THEN 'weekly'
+                WHEN 'once' THEN 'once'
+                ELSE 'weekly'
+            END
+            """
+        )
+        connection.execute(
+            "UPDATE weekly_classes SET recurrence='once' WHERE event_date IS NOT NULL"
+        )
+        connection.execute(
+            "UPDATE weekly_classes SET recurrence='weekly' "
+            "WHERE recurrence='once' AND event_date IS NULL"
         )
         for item in connection.execute(
             "SELECT id, start_time, end_time FROM weekly_classes"
@@ -234,6 +286,8 @@ def initialize_database() -> None:
                 event_type TEXT NOT NULL DEFAULT 'study',
                 start_time TEXT NOT NULL,
                 end_time TEXT NOT NULL,
+                recurrence TEXT NOT NULL DEFAULT 'once',
+                target_date TEXT,
                 notified INTEGER NOT NULL DEFAULT 0,
                 is_manual INTEGER NOT NULL DEFAULT 0
             )
@@ -245,11 +299,17 @@ def initialize_database() -> None:
         for column, definition in (
             ("class_id", "INTEGER REFERENCES weekly_classes(id) ON DELETE CASCADE"),
             ("event_type", "TEXT NOT NULL DEFAULT 'study'"),
+            ("recurrence", "TEXT NOT NULL DEFAULT 'once'"),
+            ("target_date", "TEXT"),
             ("is_manual", "INTEGER NOT NULL DEFAULT 0"),
             ("checkin_status", "TEXT NOT NULL DEFAULT 'pending'"),
         ):
             if column not in schedule_columns:
                 connection.execute(f"ALTER TABLE schedules ADD COLUMN {column} {definition}")
+        connection.execute(
+            "UPDATE schedules SET target_date=substr(start_time, 1, 10) "
+            "WHERE target_date IS NULL"
+        )
         connection.execute(
             """
             CREATE TABLE IF NOT EXISTS task_history (
@@ -387,6 +447,11 @@ def initialize_database() -> None:
             connection.execute(
                 "UPDATE settings SET value=? WHERE key='gemini_model'",
                 (DEFAULT_SETTINGS["gemini_model"],),
+            )
+        if existing_settings.get("assistant_voice") == "bn-IN-TanishaaNeural":
+            connection.execute(
+                "UPDATE settings SET value=? WHERE key='assistant_voice'",
+                (DEFAULT_SETTINGS["assistant_voice"],),
             )
         connection.execute(
             """
@@ -553,13 +618,15 @@ def create_task_with_schedule(
         cursor = connection.execute(
             """
             INSERT INTO schedules
-                (task_id, event_type, start_time, end_time, notified, is_manual)
-            VALUES (?, 'study', ?, ?, 0, 1)
+                (task_id, event_type, start_time, end_time, recurrence, target_date,
+                 notified, is_manual)
+            VALUES (?, 'study', ?, ?, 'once', ?, 0, 1)
             """,
             (
                 task_id,
                 start.isoformat(timespec="minutes"),
                 end.isoformat(timespec="minutes"),
+                start.date().isoformat(),
             ),
         )
         return task_id, int(cursor.lastrowid)
@@ -774,7 +841,7 @@ def add_weekly_class(
     event_type: str = "class",
     priority: str = "Medium",
     description: str = "",
-    recurrence: str = "Every Week",
+    recurrence: str = "weekly",
     weekdays: Iterable[int] | None = None,
     all_day: bool = False,
 ) -> int:
@@ -797,14 +864,7 @@ def add_weekly_class(
         raise ValueError("Choose a supported schedule category.")
     if priority not in PRIORITIES:
         raise ValueError("Priority must be High, Medium, or Low.")
-    recurrence_options = (
-        "One-time (Specific Date)",
-        "Every Week",
-        "Daily",
-        "Custom Days",
-    )
-    if recurrence not in recurrence_options:
-        raise ValueError("Choose a supported recurrence.")
+    recurrence = normalize_recurrence(recurrence)
     event_date = (
         specific_date.isoformat()
         if isinstance(specific_date, date)
@@ -812,18 +872,18 @@ def add_weekly_class(
         if specific_date
         else None
     )
-    if specific_date is not None and recurrence == "Every Week":
-        recurrence = "One-time (Specific Date)"
-    if recurrence == "One-time (Specific Date)" and event_date is None:
+    if specific_date is not None and recurrence == "weekly":
+        recurrence = "once"
+    if recurrence == "once" and event_date is None:
         raise ValueError("Choose a date for a one-time schedule.")
-    if recurrence != "One-time (Specific Date)":
+    if recurrence != "once":
         event_date = None
     selected_weekdays = sorted(set(weekdays or [weekday]))
-    if recurrence == "Daily":
+    if recurrence == "daily":
         selected_weekdays = list(range(7))
-    elif recurrence == "One-time (Specific Date)":
+    elif recurrence == "once":
         selected_weekdays = [date.fromisoformat(event_date).weekday()]
-    elif recurrence == "Every Week":
+    elif recurrence == "weekly":
         selected_weekdays = [weekday]
     if not selected_weekdays or any(day not in range(7) for day in selected_weekdays):
         raise ValueError("Choose at least one valid weekday.")
@@ -1113,12 +1173,15 @@ def replace_schedule(items: Iterable[dict[str, Any]]) -> None:
         connection.execute("DELETE FROM schedules WHERE event_type='study'")
         connection.executemany(
             """
-            INSERT INTO schedules(task_id, class_id, event_type, start_time, end_time, notified)
-            VALUES (?, ?, ?, ?, ?, 0)
+            INSERT INTO schedules
+                (task_id, class_id, event_type, start_time, end_time, recurrence,
+                 target_date, notified)
+            VALUES (?, ?, ?, ?, ?, 'once', ?, 0)
             """,
             [
                 (item.get("task_id"), item.get("class_id"), item.get("event_type", "study"),
-                 item["start_time"], item["end_time"])
+                 item["start_time"], item["end_time"],
+                 datetime.fromisoformat(str(item["start_time"])).date().isoformat())
                 for item in records
             ],
         )
@@ -1130,6 +1193,7 @@ def get_schedules(
 ) -> list[dict[str, Any]]:
     query = """
         SELECT s.id, s.task_id, s.class_id, s.event_type, s.start_time, s.end_time,
+               s.recurrence, s.target_date,
                s.notified, s.is_manual, s.checkin_status,
                t.title, t.category, t.priority, t.estimated_minutes,
                t.deadline, t.course AS task_course, t.teacher AS task_teacher,
@@ -1359,6 +1423,22 @@ def get_daily_history(day: date | str) -> list[dict[str, Any]]:
             (selected_day.isoformat(),),
         )
         return [dict(row) for row in rows]
+
+
+def get_class_history_statuses(day: date | str) -> dict[int, str]:
+    selected_day = day if isinstance(day, date) else date.fromisoformat(day)
+    with _connect() as connection:
+        rows = connection.execute(
+            """
+            SELECT class_id, status FROM task_history
+            WHERE occurrence_date=? AND class_id IS NOT NULL
+            """,
+            (selected_day.isoformat(),),
+        )
+        return {
+            int(row["class_id"]): str(row["status"])
+            for row in rows
+        }
 
 
 def get_all_task_history() -> list[dict[str, Any]]:
@@ -2042,14 +2122,16 @@ def replace_schedule_for_day(
         connection.executemany(
             """
             INSERT INTO schedules
-                (task_id, event_type, start_time, end_time, notified, is_manual)
-            VALUES (?, 'study', ?, ?, 0, ?)
+                (task_id, event_type, start_time, end_time, recurrence, target_date,
+                 notified, is_manual)
+            VALUES (?, 'study', ?, ?, 'once', ?, 0, ?)
             """,
             [
                 (
                     item["task_id"],
                     item["start_time"],
                     item["end_time"],
+                    datetime.fromisoformat(str(item["start_time"])).date().isoformat(),
                     int(bool(item.get("is_manual", False))),
                 )
                 for item in records

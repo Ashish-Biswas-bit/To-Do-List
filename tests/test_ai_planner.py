@@ -55,17 +55,17 @@ class AIPlannerSettingsTests(unittest.TestCase):
             ],
             "application/json",
         )
-        self.assertEqual(
-            post.call_args.kwargs["json"]["generationConfig"]["thinkingConfig"],
-            {"thinkingBudget": 0},
+        self.assertNotIn(
+            "thinkingConfig",
+            post.call_args.kwargs["json"]["generationConfig"],
         )
 
     @patch("ai_planner.requests.post")
-    def test_ai_order_retries_without_rejected_thinking_config(
+    def test_ai_order_retries_invalid_argument_with_minimal_config(
         self, post: Mock
     ) -> None:
         rejected = Mock(status_code=400, reason="Bad Request")
-        rejected.text = "Unknown field thinkingConfig"
+        rejected.text = '{"error":{"status":"INVALID_ARGUMENT"}}'
         post.side_effect = [rejected, self.response]
         with (
             patch(
@@ -81,13 +81,9 @@ class AIPlannerSettingsTests(unittest.TestCase):
 
         self.assertEqual(ordered, [self.task])
         self.assertEqual(post.call_count, 2)
-        self.assertIn(
-            "thinkingConfig",
-            post.call_args_list[0].kwargs["json"]["generationConfig"],
-        )
-        self.assertNotIn(
-            "thinkingConfig",
+        self.assertEqual(
             post.call_args_list[1].kwargs["json"]["generationConfig"],
+            {"temperature": 0.6, "maxOutputTokens": 450},
         )
         self.assertEqual(
             [call.kwargs["timeout"] for call in post.call_args_list],

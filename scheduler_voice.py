@@ -119,11 +119,11 @@ class VoiceNotifier:
                         event_type="class",
                         detail=str(item.get("teacher") or ""),
                     )
-                    if (
-                        not item.get("event_date")
-                        and item.get("recurrence") != "One-time (Specific Date)"
-                    ):
-                        if item.get("recurrence") == "Daily":
+                    recurrence = database.normalize_recurrence(
+                        item.get("recurrence")
+                    )
+                    if not item.get("event_date") and recurrence != "once":
+                        if recurrence == "daily":
                             repeat_weekdays = list(range(7))
                         else:
                             repeat_weekdays = [
@@ -528,16 +528,16 @@ class VoiceNotifier:
     def _next_class_occurrence(
         self, item: dict[str, Any], now: datetime
     ) -> datetime | None:
-        recurrence = item.get("recurrence", "Every Week")
-        if item.get("event_date") or recurrence == "One-time (Specific Date)":
+        recurrence = database.normalize_recurrence(item.get("recurrence"))
+        if item.get("event_date") or recurrence == "once":
             event_date = item.get("event_date")
             if not event_date:
                 return None
             candidates = [date.fromisoformat(str(event_date))]
-        elif recurrence == "Daily":
+        elif recurrence == "daily":
             candidates = [now.date() + timedelta(days=offset) for offset in range(8)]
         else:
-            if recurrence == "Custom Days":
+            if recurrence == "custom_days":
                 weekdays = {
                     int(value)
                     for value in (item.get("weekdays") or "").split(",")
@@ -707,7 +707,7 @@ class VoiceNotifier:
 
         async def synthesize(path: str) -> None:
             voice = (
-                "bn-IN-TanishaaNeural"
+                "bn-BD-NabanitaNeural"
                 if any("\u0980" <= character <= "\u09ff" for character in message)
                 else "en-US-AriaNeural"
             )
