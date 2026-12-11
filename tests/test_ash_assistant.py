@@ -35,7 +35,9 @@ class AshAssistantTests(unittest.TestCase):
         self.assertEqual(
             database.get_settings()["ash_direct_conversation_enabled"], "0"
         )
+        self.assertEqual(database.get_settings()["hold_to_talk_key"], "rcontrol")
         self.assertEqual(database.get_settings()["mic_sensitivity"], "1.0")
+        self.assertEqual(database.get_settings()["start_with_windows"], "0")
         self.assertEqual(
             database.get_settings()["assistant_voice"],
             ash_assistant.VOICE_NABANITA,
@@ -440,7 +442,9 @@ class AshAssistantTests(unittest.TestCase):
         with patch(
             "ash_assistant.ask_gemini",
             return_value=(
-                '{"action":"QUERY_SCHEDULE","response":"Thursday class is scheduled."}'
+                'Result: {"action":"QUERY_SCHEDULE",'
+                '"response":"Thursday class is scheduled."} '
+                '{"action":"DELETE_EVERYTHING"} trailing text'
             ),
         ) as ask:
             result = ash_assistant.classify_voice_command(
@@ -451,10 +455,49 @@ class AshAssistantTests(unittest.TestCase):
             )
 
         self.assertEqual(result["action"], "QUERY_SCHEDULE")
+        self.assertEqual(
+            result["response"],
+            "Thursday class is scheduled.",
+        )
         self.assertTrue(ask.call_args.kwargs["structured_output"])
         self.assertIn("Asia/Dhaka", ask.call_args.kwargs["context"])
         self.assertIn("Exam revision", ask.call_args.kwargs["context"])
         self.assertIn("Thursday class", ask.call_args.kwargs["context"])
+
+    def test_json_extractor_uses_the_first_object_before_trailing_content(self) -> None:
+        response = (
+            'Model response: {"action":"QUERY_SCHEDULE","response":"first"} '
+            '{"action":"ADD_SCHEDULE","title":"second"} trailing text'
+        )
+
+        payload = ash_assistant._extract_first_json_object(response)
+
+        self.assertEqual(
+            payload,
+            {"action": "QUERY_SCHEDULE", "response": "first"},
+        )
+
+    def test_unsupported_ai_action_falls_back_to_safe_query(self) -> None:
+        question = "আজকের রুটিন কী?"
+        with (
+            patch(
+                "ash_assistant.ask_gemini",
+                return_value='{"action":"DELETE_EVERYTHING"}',
+            ),
+            patch(
+                "ash_assistant.build_local_voice_answer",
+                return_value="Local schedule answer",
+            ),
+        ):
+            result = ash_assistant.classify_voice_command(
+                question,
+                "test-key",
+                ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL,
+                now=datetime(2026, 12, 2, 9, 0, tzinfo=ZoneInfo("Asia/Dhaka")),
+            )
+
+        self.assertEqual(result["action"], "QUERY_SCHEDULE")
+        self.assertEqual(result["response"], "Local schedule answer")
 
     def test_local_database_answer_checks_saved_task_and_past_incomplete_status(
         self,
@@ -945,6 +988,130 @@ class AshAssistantTests(unittest.TestCase):
             with self.subTest(phrase=phrase):
                 self.assertTrue(ash_assistant._is_meaningful_transcript(phrase))
 
+    def test_voice_dismissal_commands_are_valid_standalone_intents(self) -> None:
+        for phrase in (
+            "stop",
+            "quiet",
+            "shut up",
+            "বন্ধ হও",
+            "থামো",
+            "চুপ করো",
+            "Hey Ash, stop!",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertTrue(ash_assistant.is_voice_dismissal_command(phrase))
+                self.assertTrue(ash_assistant._is_meaningful_transcript(phrase))
+
+        self.assertFalse(
+            ash_assistant.is_voice_dismissal_command("please stop the timer")
+        )
+        for phrase in (
+            "exit",
+            "exit app",
+            "exit studyflow",
+            "close app",
+            "close studyflow",
+            "quit app",
+            "এক্সিট",
+            "অ্যাপ বন্ধ করো",
+            "স্টাডিফ্লো বন্ধ করো",
+            "অ্যাপ ক্লোজ করো",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertTrue(ash_assistant.is_app_exit_command(phrase))
+                self.assertFalse(ash_assistant.is_voice_dismissal_command(phrase))
+                self.assertTrue(ash_assistant._is_meaningful_transcript(phrase))
+
+        self.assertFalse(ash_assistant.is_app_exit_command("do not exit app"))
+        self.assertFalse(ash_assistant.is_app_exit_command("what does exit mean"))
+
+    def test_open_app_voice_commands_are_valid_standalone_intents(self) -> None:
+        for phrase in (
+            "open studyflow",
+            "studyflow open",
+            "open study flow",
+            "open interface",
+            "show interface",
+            "show app",
+            "open app",
+            "studyflow open koro",
+            "interface open koro",
+            "স্টাডিফ্লো ওপেন করো",
+            "স্টাডি ফ্লো ওপেন করো",
+            "ইন্টারফেস ওপেন করো",
+            "অ্যাপ ওপেন করো",
+            "অ্যাপ দেখাও",
+            "সামনে আনো",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertTrue(ash_assistant.is_open_app_command(phrase))
+                self.assertTrue(ash_assistant._is_meaningful_transcript(phrase))
+
+    def test_follow_up_timeout_is_silent(self) -> None:
+        class WaitTimeoutError(Exception):
+            pass
+
+        recognizer = Mock()
+        recognizer.listen.side_effect = WaitTimeoutError()
+        sr_module = SimpleNamespace(WaitTimeoutError=WaitTimeoutError)
+        with (
+            patch(
+                "ash_assistant._speech_recognition_module",
+                return_value=sr_module,
+            ),
+            patch("ash_assistant._wait_for_speech_cooldown", return_value=True),
+        ):
+            transcript = ash_assistant.listen_after_wake(
+                Mock(),
+                recognizer,
+                threading.Event(),
+            )
+
+        self.assertEqual(transcript, "")
+
+    def test_follow_up_capture_discards_repeated_wake_only_transcript(self) -> None:
+        recognizer = Mock()
+        with (
+            patch("ash_assistant._wait_for_speech_cooldown", return_value=True),
+            patch(
+                "ash_assistant._speech_recognition_module",
+                return_value=SimpleNamespace(
+                    WaitTimeoutError=type("WaitTimeoutError", (Exception,), {})
+                ),
+            ),
+            patch("ash_assistant._recognize", return_value="Hey Ash, Hey Ash"),
+        ):
+            transcript = ash_assistant.listen_after_wake(
+                Mock(),
+                recognizer,
+                threading.Event(),
+            )
+
+        self.assertEqual(transcript, "")
+
+    def test_follow_up_capture_keeps_question_after_repeated_wake_words(self) -> None:
+        recognizer = Mock()
+        with (
+            patch("ash_assistant._wait_for_speech_cooldown", return_value=True),
+            patch(
+                "ash_assistant._speech_recognition_module",
+                return_value=SimpleNamespace(
+                    WaitTimeoutError=type("WaitTimeoutError", (Exception,), {})
+                ),
+            ),
+            patch(
+                "ash_assistant._recognize",
+                return_value="Hey Ash, Hey Ash, what is my schedule?",
+            ),
+        ):
+            transcript = ash_assistant.listen_after_wake(
+                Mock(),
+                recognizer,
+                threading.Event(),
+            )
+
+        self.assertEqual(transcript, "what is my schedule")
+
     def test_gibberish_and_bangla_hyphen_fragments_fail_transcript_gate(self) -> None:
         self.assertFalse(
             ash_assistant._is_meaningful_transcript("আড়কেতকে, আলোন এ-রা হায়")
@@ -995,6 +1162,217 @@ class AshAssistantTests(unittest.TestCase):
         recognizer.recognize_google.assert_not_called()
         recognizer.recognize_sphinx.assert_not_called()
 
+    def test_short_high_energy_noise_is_rejected_before_transcription(self) -> None:
+        sample_rate = 16000
+        voiced_count = int(sample_rate * 0.8)
+        total_count = int(sample_rate * 1.5)
+        samples = [
+            round(6000 * math.sin(2 * math.pi * 220 * index / sample_rate))
+            for index in range(voiced_count)
+        ]
+        samples.extend([0] * (total_count - voiced_count))
+        audio = SimpleNamespace(
+            frame_data=struct.pack(f"<{len(samples)}h", *samples),
+            sample_rate=sample_rate,
+            sample_width=2,
+        )
+        recognizer = Mock()
+        recognizer.energy_threshold = 650
+        transcript = ash_assistant._recognize(audio, recognizer)
+
+        self.assertEqual(transcript, "")
+        recognizer.recognize_google.assert_not_called()
+        recognizer.recognize_sphinx.assert_not_called()
+
+    def test_hold_to_talk_capture_stops_on_key_release(self) -> None:
+        hold_down = threading.Event()
+        hold_down.set()
+        microphone_lock = threading.Lock()
+        reads = 0
+        frame = b"\x01\x00" * 1024
+
+        class FakeStream:
+            def read(self, _size: int) -> bytes:
+                nonlocal reads
+                reads += 1
+                if reads == 2:
+                    hold_down.clear()
+                return frame
+
+        source = SimpleNamespace(
+            stream=FakeStream(),
+            SAMPLE_RATE=16000,
+            SAMPLE_WIDTH=2,
+            CHUNK=1024,
+        )
+        recognizer = Mock()
+        with patch(
+            "ash_assistant._hold_to_talk_transcript",
+            return_value="What is my schedule today?",
+        ) as transcribe:
+            transcript = ash_assistant._capture_hold_to_talk(
+                source,
+                recognizer,
+                hold_down,
+                microphone_lock,
+                threading.Event(),
+                lambda: 0.4,
+            )
+
+        self.assertEqual(transcript, "What is my schedule today?")
+        self.assertEqual(reads, 2)
+        transcribe.assert_called_once()
+
+    def test_hold_to_talk_ignores_short_key_taps(self) -> None:
+        source = Mock()
+        hold_down = threading.Event()
+        hold_down.set()
+
+        transcript = ash_assistant._capture_hold_to_talk(
+            source,
+            Mock(),
+            hold_down,
+            threading.Lock(),
+            threading.Event(),
+            lambda: 0.1,
+        )
+
+        self.assertEqual(transcript, "")
+        source.stream.read.assert_not_called()
+
+    def test_push_to_talk_opens_mic_only_during_hold_and_records_to_release(self) -> None:
+        hold_down = threading.Event()
+        hold_down.set()
+        frame = b"\x01\x00" * 256
+        read_count = 0
+        cleanup_order: list[str] = []
+
+        class FakeStream:
+            def read(
+                self,
+                size: int,
+                *,
+                exception_on_overflow: bool,
+            ) -> bytes:
+                nonlocal read_count
+                self_size.append(size)
+                if exception_on_overflow:
+                    raise AssertionError("overflow exceptions must be disabled")
+                read_count += 1
+                if read_count == 16:
+                    hold_down.clear()
+                return frame
+
+            def stop_stream(self) -> None:
+                cleanup_order.append("stop")
+
+            def close(self) -> None:
+                cleanup_order.append("close")
+
+        self_size: list[int] = []
+        stream = FakeStream()
+        audio_interface = Mock()
+        audio_interface.open.return_value = stream
+        audio_interface.terminate.side_effect = lambda: cleanup_order.append(
+            "terminate"
+        )
+        pyaudio = SimpleNamespace(PyAudio=Mock(return_value=audio_interface), paInt16=8)
+        speech_recognition = Mock()
+        speech_recognition.AudioData.side_effect = lambda *args: (
+            cleanup_order.append("audio_data"),
+            "captured audio",
+        )[1]
+
+        with (
+            patch.dict("sys.modules", {"pyaudio": pyaudio}),
+            patch(
+                "ash_assistant._speech_recognition_module",
+                return_value=speech_recognition,
+            ),
+            patch(
+                "ash_assistant._hold_to_talk_transcript",
+                return_value="আজকের রুটিন বলো",
+            ) as transcribe,
+        ):
+            transcript = ash_assistant.record_push_to_talk(
+                hold_down,
+                lambda: 0.4,
+            )
+
+        self.assertEqual(transcript, "আজকের রুটিন বলো")
+        self.assertEqual(read_count, 16)
+        self.assertEqual(self_size, [256] * 16)
+        audio_interface.open.assert_called_once_with(
+            format=8,
+            channels=1,
+            rate=16000,
+            input=True,
+            frames_per_buffer=1024,
+        )
+        speech_recognition.AudioData.assert_called_once_with(
+            frame * 16,
+            16000,
+            2,
+        )
+        transcribe.assert_called_once_with(
+            "captured audio",
+            speech_recognition.Recognizer.return_value,
+        )
+        self.assertEqual(
+            cleanup_order,
+            ["stop", "close", "terminate", "audio_data"],
+        )
+
+    def test_push_to_talk_does_not_open_mic_without_a_hold(self) -> None:
+        hold_down = threading.Event()
+        speech_recognition = Mock()
+        pyaudio = SimpleNamespace(PyAudio=Mock(), paInt16=8)
+        with (
+            patch.dict("sys.modules", {"pyaudio": pyaudio}),
+            patch(
+                "ash_assistant._speech_recognition_module",
+                return_value=speech_recognition,
+            ),
+        ):
+            transcript = ash_assistant.record_push_to_talk(
+                hold_down,
+                lambda: 0.0,
+            )
+
+        self.assertEqual(transcript, "")
+        pyaudio.PyAudio.assert_not_called()
+
+    def test_push_to_talk_transcription_uses_bangla_and_an_eight_second_timeout(self) -> None:
+        recognizer = Mock()
+        recognizer.recognize_google.return_value = "আজকের কাজ বলো"
+        speech_recognition = SimpleNamespace(
+            UnknownValueError=sr.UnknownValueError,
+            RequestError=sr.RequestError,
+        )
+        with (
+            patch(
+                "ash_assistant._audio_passes_human_speech_gate",
+                return_value=True,
+            ),
+            patch(
+                "ash_assistant._speech_recognition_module",
+                return_value=speech_recognition,
+            ),
+            patch("ash_assistant._print_heard") as print_heard,
+        ):
+            transcript = ash_assistant._hold_to_talk_transcript(
+                "captured audio",
+                recognizer,
+            )
+
+        self.assertEqual(transcript, "আজকের কাজ বলো")
+        self.assertEqual(recognizer.operation_timeout, 8.0)
+        recognizer.recognize_google.assert_called_once_with(
+            "captured audio",
+            language="bn-BD",
+        )
+        print_heard.assert_called_once_with("আজকের কাজ বলো")
+
     def test_wake_word_extracts_single_sentence_and_accepts_variants(self) -> None:
         self.assertEqual(
             ash_assistant.extract_wake_command(
@@ -1006,31 +1384,32 @@ class AshAssistantTests(unittest.TestCase):
             ash_assistant.extract_wake_command("হেই অ্যাশ, আজকের কাজ বলো"),
             "আজকের কাজ বলো",
         )
+        self.assertEqual(
+            ash_assistant.extract_wake_command("Hey Ash, Hey Ash"),
+            "",
+        )
+        self.assertEqual(
+            ash_assistant.extract_wake_command(
+                "Hey Ash, Hey Ash, tell me my schedule"
+            ),
+            "tell me my schedule",
+        )
         self.assertEqual(ash_assistant.extract_wake_command("he ash"), "")
         for phrase in (
             "he ash",
-            "HEY AISH",
-            "aish",
-            "hey s",
             "hi ash",
-            "hay ash",
-            "hey as",
-            "ok ash",
-            "ash,",
-            "ei ash",
             "হে অ্যাশ",
             "হেই অ্যাশ",
-            "এই অ্যাশ",
             "হেয়ার",
             "হেয়ার",
-            "হে আস",
             "হে আশ",
             "হেই আশ",
-            "এশ",
-            "অ্যাশ",
         ):
             with self.subTest(phrase=phrase):
                 self.assertTrue(ash_assistant._has_wake_word(phrase))
+        for phrase in ("ash", "aish", "এশ", "অ্যাশ", "হেই", "এই অ্যাশ"):
+            with self.subTest(phrase=phrase):
+                self.assertFalse(ash_assistant._has_wake_word(phrase))
         self.assertFalse(ash_assistant._has_wake_word("Tell me about my schedule"))
 
     def test_wake_recognition_uses_single_bangla_google_request(self) -> None:
@@ -1044,6 +1423,29 @@ class AshAssistantTests(unittest.TestCase):
             [call.kwargs["language"] for call in recognizer.recognize_google.call_args_list],
             ["bn-BD"],
         )
+
+    def test_short_exit_command_passes_wake_audio_gate(self) -> None:
+        sample_rate = 16000
+        voiced_samples = [
+            round(
+                6000 * math.sin(2 * math.pi * 220 * index / sample_rate)
+            )
+            for index in range(int(sample_rate * 0.32))
+        ]
+        samples = voiced_samples + [0] * int(sample_rate * 0.28)
+        audio = SimpleNamespace(
+            frame_data=struct.pack(f"<{len(samples)}h", *samples),
+            sample_rate=sample_rate,
+            sample_width=2,
+        )
+        recognizer = Mock()
+        recognizer.energy_threshold = 650
+        recognizer.recognize_google.return_value = "stop"
+
+        transcript = ash_assistant._recognize_wake_word(audio, recognizer)
+
+        self.assertEqual(transcript, "stop")
+        self.assertTrue(ash_assistant.is_voice_dismissal_command(transcript))
 
     def test_audio_shorter_than_minimum_is_discarded_before_stt(self) -> None:
         audio = SimpleNamespace(
@@ -1325,6 +1727,36 @@ class AshAssistantTests(unittest.TestCase):
         )
         model_chain.assert_called_once_with(ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL)
 
+    @patch("ash_assistant.get_google_gemini_model_chain")
+    @patch("ash_assistant.requests.post")
+    def test_voice_intent_uses_one_gemini_model_with_a_short_timeout(
+        self, post: Mock, model_chain: Mock
+    ) -> None:
+        response = Mock(status_code=200)
+        response.json.return_value = {
+            "candidates": [
+                {"content": {"parts": [{"text": '{"action":"QUERY_SCHEDULE"}'}]}}
+            ]
+        }
+        post.return_value = response
+        model_chain.return_value = [
+            "gemini-3.5-flash-lite",
+            "gemini-3.8-flash",
+            "gemini-3.6-flash",
+        ]
+
+        result = ash_assistant._ask_google_gemini(
+            "আজকের রুটিন কী?",
+            "gemini-key",
+            "gemini-3.5-flash-lite",
+            "Return JSON.",
+            structured_output=True,
+        )
+
+        self.assertEqual(result, '{"action":"QUERY_SCHEDULE"}')
+        post.assert_called_once()
+        self.assertEqual(post.call_args.kwargs["timeout"], (2, 4))
+
     @patch("ash_assistant.requests.post")
     def test_test_api_key_reports_connection_and_sends_key_in_header_and_query(
         self, post: Mock
@@ -1603,7 +2035,11 @@ class AshAssistantTests(unittest.TestCase):
         )
         self.assertEqual(
             post.call_args_list[1].kwargs["json"]["generationConfig"],
-            {"temperature": 0.6, "maxOutputTokens": 450},
+            {
+                "temperature": 0.1,
+                "maxOutputTokens": 450,
+                "responseMimeType": "application/json",
+            },
         )
         self.assertEqual(
             post.call_args_list[0].args[0],
@@ -1883,7 +2319,7 @@ class AshAssistantTests(unittest.TestCase):
         transcripts = iter(
             (
                 "Hey Ash, ajke amr schedule bolo",
-                "ei ash, what should I study next",
+                "hi ash, what should I study next",
             )
         )
         stop_event = threading.Event()
@@ -1952,26 +2388,33 @@ class AshAssistantTests(unittest.TestCase):
         recognized.adjust_for_ambient_noise.assert_called_once_with(
             source, duration=1.0
         )
-        self.assertFalse(recognized.dynamic_energy_threshold)
-        self.assertEqual(recognized.energy_threshold, 880)
-        self.assertEqual(recognized.dynamic_energy_adjustment_damping, 0.15)
+        self.assertTrue(recognized.dynamic_energy_threshold)
+        self.assertEqual(recognized.energy_threshold, 1250)
+        self.assertEqual(
+            recognized.dynamic_energy_adjustment_damping,
+            ash_assistant.VOICE_DYNAMIC_ENERGY_ADJUSTMENT_DAMPING,
+        )
+        self.assertEqual(
+            recognized.dynamic_energy_ratio,
+            ash_assistant.VOICE_DYNAMIC_ENERGY_RATIO,
+        )
         self.assertEqual(
             recognized.listen.call_args.kwargs["phrase_time_limit"],
             ash_assistant.VOICE_PHRASE_TIME_LIMIT,
         )
         self.assertEqual(
             recognized.listen.call_args.kwargs["timeout"],
-            1.5,
+            0.25,
         )
         self.assertEqual(
             received,
             [
                 "Hey Ash, ajke amr schedule bolo",
-                "ei ash, what should I study next",
+                "hi ash, what should I study next",
             ],
         )
 
-    def test_direct_conversation_dispatches_speech_without_wake_word(self) -> None:
+    def test_voice_listener_requires_a_wake_word_even_if_direct_mode_is_set(self) -> None:
         stop_event = threading.Event()
         recognizer = Mock()
         transcripts = iter(("yes", "What should I study today?"))
@@ -2014,7 +2457,7 @@ class AshAssistantTests(unittest.TestCase):
                 direct_mode_enabled=lambda: True,
             )
 
-        self.assertEqual(received, ["What should I study today?"])
+        self.assertEqual(received, [])
 
     def test_wake_word_is_required_outside_direct_mode(self) -> None:
         stop_event = threading.Event()
@@ -2182,9 +2625,9 @@ class AshAssistantTests(unittest.TestCase):
     def test_microphone_sensitivity_updates_energy_threshold(self) -> None:
         try:
             ash_assistant.configure_microphone_sensitivity(2.0)
-            self.assertEqual(ash_assistant._mic_energy_threshold(), 200)
+            self.assertEqual(ash_assistant._mic_energy_threshold(), 250)
             ash_assistant.configure_microphone_sensitivity(0.5)
-            self.assertEqual(ash_assistant._mic_energy_threshold(), 800)
+            self.assertEqual(ash_assistant._mic_energy_threshold(), 1000)
         finally:
             ash_assistant.configure_microphone_sensitivity(1.0)
 
@@ -2200,7 +2643,7 @@ class AshAssistantTests(unittest.TestCase):
 
             ash_assistant.configure_microphone_sensitivity(0.5)
             ash_assistant._apply_microphone_threshold(recognizer)
-            self.assertEqual(recognizer.energy_threshold, 1300)
+            self.assertEqual(recognizer.energy_threshold, 1600)
         finally:
             ash_assistant.configure_microphone_sensitivity(1.0)
 

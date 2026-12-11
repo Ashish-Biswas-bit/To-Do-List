@@ -79,7 +79,9 @@ DEFAULT_SETTINGS = {
     "elevenlabs_voice_id": "EXAVITQu4vr4xnSDxMaL",
     "ash_voice_enabled": "1",
     "ash_direct_conversation_enabled": "0",
+    "hold_to_talk_key": "rcontrol",
     "mic_sensitivity": "1.0",
+    "start_with_windows": "0",
 }
 RECURRENCE_LABELS = {
     "once": "One-time (Specific Date)",

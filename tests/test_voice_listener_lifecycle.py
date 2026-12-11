@@ -1,6 +1,8 @@
 import threading
+import time
 import unittest
-from unittest.mock import Mock, patch
+from types import SimpleNamespace
+from unittest.mock import MagicMock, Mock, patch
 
 import main
 
@@ -11,16 +13,29 @@ def create_app() -> main.StudyPlannerApp:
     app._closing = False
     app.listener_generation = 0
     app.settings = {}
-    app._wake_thread = None
     app._wake_stop = threading.Event()
+    app._hotkey_stop = threading.Event()
+    app._hold_to_talk_down = threading.Event()
+    app._hold_to_talk_lock = threading.Lock()
+    app._hold_to_talk_started_at = 0.0
+    app._hold_to_talk_elapsed = 0.0
+    app._hold_to_talk_capture_failed = False
+    app._hotkey_thread = None
+    app._push_to_talk_thread = None
     app._voice_stop = threading.Event()
     app._assistant_busy = threading.Event()
-    app._voice_mic_lock = threading.Lock()
-    app._listener_start_lock = threading.Lock()
+    app._request_token = 0
+    app._request_token_lock = threading.Lock()
     app._assistant_orb = None
+    app.orb_window = None
+    app._voice_exit_pending = False
+    app._exit_after_id = None
+    app._tray_icon = None
+    app._task_checkin_stop = threading.Event()
+    app._run_on_ui_thread = Mock(side_effect=lambda callback: callback())
+    app._hold_to_talk_duration = Mock(return_value=0.4)
     app.ash_enabled_flag = threading.Event()
     app.ash_enabled_flag.set()
-    app._wake_restart_after_stop = False
     app.ash_voice_button = Mock()
     app.assistant_status = Mock()
     return app
@@ -36,42 +51,286 @@ class VoiceListenerLifecycleTests(unittest.TestCase):
             main.asyncio.WindowsSelectorEventLoopPolicy,
         )
 
-    def test_wake_only_prompt_shows_thinking_after_follow_up_capture(self) -> None:
+    def test_voice_stop_dismissal_does_not_request_a_follow_up(self) -> None:
         app = create_app()
-        app._run_on_ui_thread = Mock(side_effect=lambda callback: callback())
         app._answer_voice_question = Mock()
-
+        app._start_voice_exit = Mock()
         with (
-            patch("main.ash_assistant.play_listening_chime"),
+            patch("main.ash_assistant.record_push_to_talk", return_value="stop"),
             patch(
-                "main.ash_assistant.listen_after_wake",
-                return_value="what time is my class",
-            ) as listen_after_wake,
+                "main.ash_assistant.is_voice_dismissal_command",
+                return_value=True,
+            ),
+            patch.object(app, "_dismiss_assistant_voice") as dismiss,
         ):
-            app._on_wake_detected(
-                Mock(),
-                Mock(),
-                "Hey Ash",
-                generation=0,
-                listener_stop=app._wake_stop,
-                busy_event=app._assistant_busy,
-                microphone_lock=app._voice_mic_lock,
-                voice_stop=app._voice_stop,
-            )
+            app._capture_push_to_talk_command(0)
 
-        statuses = [
-            call.kwargs["text"]
-            for call in app.assistant_status.configure.call_args_list
-        ]
-        self.assertEqual(statuses, ["Ash: Ask now...", "Ash: Thinking..."])
-        listen_after_wake.assert_called_once()
+        dismiss.assert_called_once_with(app._voice_stop, app._assistant_busy)
+        app._start_voice_exit.assert_not_called()
+        app._answer_voice_question.assert_not_called()
+
+    def test_released_push_to_talk_transcript_enters_answer_pipeline(self) -> None:
+        app = create_app()
+        app._answer_voice_question = Mock()
+        with patch(
+            "main.ash_assistant.record_push_to_talk",
+            return_value="আজকের রুটিন বলো",
+        ):
+            app._capture_push_to_talk_command(0)
+
         app._answer_voice_question.assert_called_once_with(
-            "what time is my class",
-            generation=0,
+            "আজকের রুটিন বলো",
+            generation=app.listener_generation,
             listener_stop=app._wake_stop,
             voice_stop=app._voice_stop,
             busy_event=app._assistant_busy,
+            request_token=0,
         )
+
+    def test_open_app_voice_command_opens_interface_without_querying_assistant(self) -> None:
+        app = create_app()
+        app._answer_voice_question = Mock()
+        app.show_app = Mock()
+        app._hide_assistant_orb = Mock()
+        with (
+            patch(
+                "main.ash_assistant.record_push_to_talk",
+                return_value="open interface",
+            ),
+            patch("main.ash_assistant.speak_reply") as speak_reply,
+        ):
+            app._capture_push_to_talk_command(0)
+
+        app.show_app.assert_called_once_with()
+        speak_reply.assert_called_once_with(
+            "অবশ্যই, স্টাডিফ্লো ইন্টারফেস ওপেন করে দিয়েছি।",
+            app._voice_stop,
+        )
+        app._answer_voice_question.assert_not_called()
+        app._hide_assistant_orb.assert_called_once_with()
+
+    def test_exit_app_voice_command_uses_exit_flow_before_ai_query(self) -> None:
+        app = create_app()
+        app._answer_voice_question = Mock()
+        app._start_voice_exit = Mock()
+        with patch(
+            "main.ash_assistant.record_push_to_talk",
+            return_value="please exit StudyFlow",
+        ):
+            app._capture_push_to_talk_command(0)
+
+        app._start_voice_exit.assert_called_once_with(app._voice_stop)
+        app._answer_voice_question.assert_not_called()
+
+    def test_voice_exit_speaks_goodbye_and_has_an_eighteen_hundred_ms_limit(self) -> None:
+        app = create_app()
+        app.root = Mock()
+        app.root.after.return_value = "exit-timeout"
+        app._set_assistant_status = Mock()
+        app.quit = Mock()
+        with (
+            patch("main.ash_assistant.speak_reply") as speak_reply,
+            patch("main.threading.Thread") as thread_factory,
+        ):
+            app._start_voice_exit(app._voice_stop)
+            speak_goodbye = thread_factory.call_args.kwargs["target"]
+            speak_goodbye()
+
+        app.root.after.assert_called_once_with(1800, app._finish_voice_exit)
+        speak_reply.assert_called_once_with(
+            "ঠিক আছে, স্টাডিফ্লো বন্ধ করছি। ভালো থেকো!",
+            app._voice_stop,
+        )
+        app.quit.assert_called_once_with(force_process_exit=True)
+        self.assertTrue(app._voice_exit_pending)
+
+    def test_show_app_restores_window_and_temporarily_raises_it(self) -> None:
+        app = create_app()
+        app.root = Mock()
+        app._tray_icon = Mock()
+        tray_icon = app._tray_icon
+
+        app.show_app()
+
+        app.root.deiconify.assert_called_once_with()
+        app.root.state.assert_called_once_with("normal")
+        app.root.lift.assert_called_once_with()
+        app.root.attributes.assert_any_call("-topmost", True)
+        delay, clear_topmost = app.root.after.call_args.args
+        self.assertEqual(delay, 150)
+        clear_topmost()
+        app.root.attributes.assert_any_call("-topmost", False)
+        app.root.focus_force.assert_called_once_with()
+        tray_icon.stop.assert_called_once_with()
+        self.assertIsNone(app._tray_icon)
+
+    def test_windows_autostart_writes_and_removes_the_run_entry(self) -> None:
+        run_key = Mock()
+        winreg = SimpleNamespace(
+            HKEY_CURRENT_USER=1,
+            KEY_SET_VALUE=2,
+            REG_SZ=3,
+            CreateKeyEx=MagicMock(),
+            SetValueEx=Mock(),
+            DeleteValue=Mock(),
+        )
+        winreg.CreateKeyEx.return_value.__enter__.return_value = run_key
+        with (
+            patch("main._windows_autostart_available", return_value=True),
+            patch.dict("sys.modules", {"winreg": winreg}),
+        ):
+            main._configure_windows_autostart(True)
+            main._configure_windows_autostart(False)
+
+        self.assertEqual(
+            winreg.SetValueEx.call_args.args,
+            (
+                run_key,
+                "StudyFlow",
+                0,
+                winreg.REG_SZ,
+                f'"{main.sys.executable}" --start-minimized',
+            ),
+        )
+        winreg.DeleteValue.assert_called_once_with(run_key, "StudyFlow")
+
+    def test_voice_exit_quit_stops_services_releases_mutex_and_exits_process(self) -> None:
+        app = create_app()
+        app.root = Mock()
+        app.notifier = Mock()
+        app.executor = Mock()
+        app._tray_icon = Mock()
+        tray_icon = app._tray_icon
+        with (
+            patch("main.ash_assistant.interrupt_speech") as interrupt,
+            patch("main._release_single_instance_mutex") as release_mutex,
+            patch("main.os._exit") as process_exit,
+        ):
+            app.quit(force_process_exit=True)
+
+        app.notifier.stop.assert_called_once_with()
+        tray_icon.stop.assert_called_once_with()
+        app.executor.shutdown.assert_called_once_with(
+            wait=False,
+            cancel_futures=True,
+        )
+        interrupt.assert_called_once_with(app._voice_stop)
+        release_mutex.assert_called_once_with()
+        app.root.destroy.assert_called_once_with()
+        process_exit.assert_called_once_with(0)
+
+    def test_empty_push_to_talk_transcript_speaks_retry_prompt_and_restores_standby(self) -> None:
+        app = create_app()
+        app._set_assistant_status = Mock()
+        app._hide_assistant_orb = Mock()
+        with (
+            patch("main.ash_assistant.record_push_to_talk", return_value=""),
+            patch("main.ash_assistant.speak_reply") as speak_reply,
+        ):
+            app._capture_push_to_talk_command(0)
+
+        speak_reply.assert_called_once_with(
+            "দুঃখিত, আমি ঠিক শুনতে পাইনি। আবার বলো।",
+            app._voice_stop,
+        )
+        app._set_assistant_status.assert_called_with("Ash: Standby")
+        app._hide_assistant_orb.assert_called_once_with()
+        self.assertFalse(app._assistant_busy.is_set())
+
+    def test_push_to_talk_capture_exception_speaks_error_and_restores_standby(self) -> None:
+        app = create_app()
+        app._set_assistant_status = Mock()
+        app._hide_assistant_orb = Mock()
+        with (
+            patch(
+                "main.ash_assistant.record_push_to_talk",
+                side_effect=OSError("microphone unavailable"),
+            ),
+            patch("main.ash_assistant.speak_reply") as speak_reply,
+            patch("main.traceback.print_exc") as print_traceback,
+        ):
+            app._capture_push_to_talk_command(0)
+
+        print_traceback.assert_called_once_with()
+        speak_reply.assert_called_once_with(
+            "দুঃখিত, একটি সমস্যা হয়েছে। আবার চেষ্টা করো।",
+            app._voice_stop,
+        )
+        app._set_assistant_status.assert_called_with("Ash: Standby")
+        app._hide_assistant_orb.assert_called_once_with()
+        self.assertFalse(app._assistant_busy.is_set())
+
+    def test_right_control_key_mapping_does_not_poll_left_control(self) -> None:
+        app = create_app()
+        app.settings = {"hold_to_talk_key": "f9"}
+        with patch.object(
+            main.StudyPlannerApp,
+            "_windows_key_is_down",
+            return_value=True,
+        ) as key_is_down:
+            self.assertTrue(app._configured_hold_key_is_down())
+
+        key_is_down.assert_called_once_with(main.VK_RCONTROL)
+        self.assertEqual(main.VK_RCONTROL, 0xA3)
+
+    def test_hold_to_talk_press_cancels_the_active_voice_request(self) -> None:
+        app = create_app()
+        app._assistant_busy.set()
+        app._run_on_ui_thread = Mock(side_effect=lambda callback: callback())
+        app._set_assistant_status = Mock()
+        app._show_assistant_orb = Mock()
+        interrupted_request = app._voice_stop
+
+        with (
+            patch(
+                "main.ash_assistant.interrupt_speech",
+                side_effect=lambda event: event.set(),
+            ) as interrupt,
+            patch("main.threading.Thread") as thread_factory,
+        ):
+            app._on_hold_to_talk_pressed()
+
+        self.assertEqual(app._request_token, 1)
+        self.assertTrue(app._hold_to_talk_down.is_set())
+        self.assertTrue(interrupted_request.is_set())
+        self.assertIsNot(app._voice_stop, interrupted_request)
+        self.assertFalse(app._voice_stop.is_set())
+        self.assertTrue(app._assistant_busy.is_set())
+        interrupt.assert_called_once_with(interrupted_request)
+        app._set_assistant_status.assert_called_once_with("Ash: Listening...")
+        app._show_assistant_orb.assert_called_once_with("listening")
+        thread_factory.return_value.start.assert_called_once_with()
+
+    def test_hold_release_switches_to_thinking_and_clears_interrupt_event(self) -> None:
+        app = create_app()
+        app._run_on_ui_thread = Mock(side_effect=lambda callback: callback())
+        app._set_assistant_status = Mock()
+        app._show_assistant_orb = Mock()
+        app._hold_to_talk_started_at = time.monotonic() - 0.4
+        app._hold_to_talk_down.set()
+        app._voice_stop.set()
+
+        app._on_hold_to_talk_released()
+
+        self.assertFalse(app._hold_to_talk_down.is_set())
+        self.assertFalse(app._voice_stop.is_set())
+        app._set_assistant_status.assert_called_once_with("Ash: Thinking...")
+        app._show_assistant_orb.assert_called_once_with("thinking")
+
+    def test_hold_to_talk_short_tap_is_discarded(self) -> None:
+        app = create_app()
+        app._run_on_ui_thread = Mock(side_effect=lambda callback: callback())
+        app._set_assistant_status = Mock()
+        app._hide_assistant_orb = Mock()
+        app._hold_to_talk_started_at = time.monotonic() - 0.1
+        app._voice_stop.set()
+
+        app._on_hold_to_talk_released()
+
+        self.assertFalse(app._hold_to_talk_down.is_set())
+        self.assertFalse(app._voice_stop.is_set())
+        app._set_assistant_status.assert_called_once_with("Ash: Standby")
+        app._hide_assistant_orb.assert_called_once_with()
 
     def test_saving_settings_does_not_restart_the_live_voice_listener(self) -> None:
         app = object.__new__(main.StudyPlannerApp)
@@ -99,8 +358,7 @@ class VoiceListenerLifecycleTests(unittest.TestCase):
         app.elevenlabs_voice_id_entry.get.return_value = ""
         app.elevenlabs_api_key_entry = Mock()
         app.elevenlabs_api_key_entry.get.return_value = ""
-        app.direct_conversation_checkbox = Mock()
-        app.direct_conversation_checkbox.get.return_value = 0
+        app.settings = {}
         app.mic_sensitivity_slider = Mock()
         app.mic_sensitivity_slider.get.return_value = 1.0
         app.ash_voice_enabled = True
@@ -108,7 +366,6 @@ class VoiceListenerLifecycleTests(unittest.TestCase):
         app._reload_reminder_jobs = Mock(return_value=True)
         app._show_info = Mock()
         app._show_error = Mock()
-        app._restart_voice_listener = Mock()
 
         with (
             patch("main.ash_assistant.save_gemini_api_key"),
@@ -125,73 +382,40 @@ class VoiceListenerLifecycleTests(unittest.TestCase):
             main.ash_assistant.DEFAULT_GOOGLE_GEMINI_MODEL,
         )
         self.assertEqual(saved["mic_sensitivity"], "1.0")
-        app._restart_voice_listener.assert_not_called()
+        self.assertNotIn("hold_to_talk_key", saved)
         app._show_info.assert_called_once_with("Settings saved.")
 
     @patch("main.threading.Thread")
-    def test_start_is_non_blocking_and_waits_for_microphone_status(
+    def test_start_enters_standby_without_opening_a_microphone(
         self, thread_factory: Mock
     ) -> None:
         app = create_app()
-        worker = Mock()
-        thread_factory.return_value = worker
-
-        app.start_voice_listener()
-
-        worker.start.assert_called_once_with()
-        self.assertEqual(app.listener_generation, 1)
-        self.assertEqual(
-            app.assistant_status.configure.call_args.kwargs["text"],
-            "Ash: Restarting...",
-        )
-        self.assertNotIn(
-            "Ash: Listening",
-            [
-                call.kwargs.get("text")
-                for call in app.assistant_status.configure.call_args_list
-            ],
-        )
-        self.assertFalse(hasattr(app, "_wake_restart_pending"))
-
-    @patch("main.threading.Thread")
-    def test_repeated_start_reuses_the_live_listener(
-        self, thread_factory: Mock
-    ) -> None:
-        app = create_app()
-        worker = Mock()
-        worker.is_alive.return_value = True
-        thread_factory.return_value = worker
-
-        app.start_voice_listener()
-        app.start_voice_listener()
-
-        thread_factory.assert_called_once()
-        worker.start.assert_called_once_with()
-
-    @patch("main.threading.Thread")
-    def test_restart_waits_for_previous_listener_to_release_microphone(
-        self, thread_factory: Mock
-    ) -> None:
-        app = create_app()
-        previous_thread = Mock()
-        previous_thread.is_alive.return_value = True
-        app._wake_thread = previous_thread
-        app._wake_stop.set()
-
-        app.start_voice_listener()
+        app._set_voice_standby()
 
         thread_factory.assert_not_called()
-        previous_thread.join.assert_not_called()
-        self.assertTrue(app._wake_restart_after_stop)
+        self.assertEqual(
+            app.assistant_status.configure.call_args.kwargs["text"],
+            "Ash: Standby",
+        )
+        self.assertFalse(app._wake_stop.is_set())
 
-    @patch("main.ash_assistant.stop_wake_listener")
-    @patch("main.ash_assistant.stop_speech")
+    @patch("main.threading.Thread")
+    def test_repeated_start_stays_in_standby_without_a_listener_thread(
+        self, thread_factory: Mock
+    ) -> None:
+        app = create_app()
+        app._set_voice_standby()
+        app._set_voice_standby()
+
+        thread_factory.assert_not_called()
+        self.assertEqual(
+            app.assistant_status.configure.call_args.kwargs["text"],
+            "Ash: Standby",
+        )
+
     @patch("main.database.set_settings")
-    def test_disabling_ash_pauses_without_closing_microphone(
-        self,
-        _set_settings: Mock,
-        _stop_speech: Mock,
-        stop_listener: Mock,
+    def test_disabling_ash_cancels_push_to_talk_and_enters_off_state(
+        self, _set_settings: Mock
     ) -> None:
         app = create_app()
         app._update_ash_voice_button = Mock()
@@ -201,150 +425,23 @@ class VoiceListenerLifecycleTests(unittest.TestCase):
 
         self.assertFalse(app.ash_enabled_flag.is_set())
         self.assertFalse(app.ash_voice_enabled)
-        stop_listener.assert_not_called()
-        self.assertFalse(app._wake_stop.is_set())
+        self.assertTrue(app._wake_stop.is_set())
 
     @patch("main.threading.Thread")
-    def test_enabling_ash_resumes_existing_listener(self, thread_factory: Mock) -> None:
+    def test_enabling_ash_enters_standby_without_opening_microphone(
+        self, thread_factory: Mock
+    ) -> None:
         app = create_app()
         app.ash_enabled_flag.clear()
         app._voice_stop.set()
-        current_thread = Mock()
-        current_thread.is_alive.return_value = True
-        app._wake_thread = current_thread
         app._set_assistant_status = Mock()
 
-        app.start_voice_listener()
+        app._set_voice_standby()
 
         self.assertTrue(app.ash_enabled_flag.is_set())
         self.assertFalse(app._voice_stop.is_set())
+        self.assertFalse(app._wake_stop.is_set())
         thread_factory.assert_not_called()
-        current_thread.join.assert_not_called()
-
-    @patch("main.ash_assistant.listen_for_wake_word")
-    def test_worker_passes_direct_mode_and_microphone_ready_callback(
-        self, listen: Mock
-    ) -> None:
-        app = create_app()
-        stop_event = threading.Event()
-
-        def finish_after_read(*args: object) -> None:
-            direct_mode_enabled = args[-3]
-            microphone_ready = args[-2]
-            listener_enabled = args[-1]
-            self.assertFalse(direct_mode_enabled())
-            self.assertTrue(listener_enabled())
-            microphone_ready()
-            stop_event.set()
-
-        listen.side_effect = finish_after_read
-        app._run_on_ui_thread = Mock(side_effect=lambda callback: callback())
-
-        app._voice_listener_worker(
-            stop_event,
-            threading.Event(),
-            threading.Lock(),
-        )
-
-        self.assertEqual(
-            app.assistant_status.configure.call_args.kwargs["text"],
-            "Ash: Listening",
-        )
-        app._run_on_ui_thread.assert_called_once()
-
-    @patch("main.ash_assistant.listen_for_wake_word")
-    def test_stale_worker_callbacks_cannot_update_ui(self, listen: Mock) -> None:
-        app = create_app()
-        stop_event = threading.Event()
-
-        def finish_after_restart(*args: object) -> None:
-            app.listener_generation += 1
-            args[-1]()
-            stop_event.set()
-
-        listen.side_effect = finish_after_restart
-        app._run_on_ui_thread = Mock(side_effect=lambda callback: callback())
-
-        app._voice_listener_worker(
-            stop_event,
-            threading.Event(),
-            threading.Lock(),
-            generation=0,
-        )
-
-        app.assistant_status.configure.assert_not_called()
-
-    @patch("main.traceback.print_exc")
-    @patch(
-        "main.ash_assistant.listen_for_wake_word",
-        side_effect=RuntimeError("microphone is busy"),
-    )
-    def test_worker_reports_current_listener_crash(
-        self, _listen: Mock, print_traceback: Mock
-    ) -> None:
-        app = create_app()
-        app._on_wake_error = Mock()
-
-        app._voice_listener_worker(
-            threading.Event(),
-            threading.Event(),
-            threading.Lock(),
-        )
-
-        _listen.assert_called_once()
-        print_traceback.assert_called_once_with()
-        app._on_wake_error.assert_called_once()
-        self.assertIn("microphone is busy", app._on_wake_error.call_args.args[0])
-
-    @patch("main.traceback.print_exc")
-    @patch(
-        "main.ash_assistant.listen_for_wake_word",
-        side_effect=RuntimeError("listener stopped"),
-    )
-    def test_listener_shutdown_does_not_report_expected_stop(
-        self, _listen: Mock, print_traceback: Mock
-    ) -> None:
-        app = create_app()
-        app._on_wake_error = Mock()
-        stop_event = threading.Event()
-        stop_event.set()
-
-        app._voice_listener_worker(
-            stop_event,
-            threading.Event(),
-            threading.Lock(),
-        )
-
-        _listen.assert_called_once()
-        print_traceback.assert_not_called()
-        app._on_wake_error.assert_not_called()
-
-    @patch("main.ash_assistant.listen_for_wake_word")
-    def test_transient_microphone_error_schedules_listener_restart(
-        self, listen: Mock
-    ) -> None:
-        app = create_app()
-        app.root = Mock()
-        app._run_on_ui_thread = Mock(side_effect=lambda callback: callback())
-        app._set_assistant_status = Mock()
-        app._show_assistant_card = Mock()
-
-        def fail_with_microphone_error(*args: object) -> None:
-            on_error = args[4]
-            on_error("Microphone audio capture failed (OSError): device reset")
-
-        listen.side_effect = fail_with_microphone_error
-
-        app._voice_listener_worker(
-            threading.Event(),
-            threading.Event(),
-            threading.Lock(),
-            generation=app.listener_generation,
-            voice_stop=app._voice_stop,
-        )
-
-        app.root.after.assert_called_once_with(1000, app.start_voice_listener)
-        self.assertEqual(app._wake_restart_attempts, 1)
 
     def test_schedule_query_uses_local_response_when_gemini_is_unavailable(
         self,
@@ -416,6 +513,95 @@ class VoiceListenerLifecycleTests(unittest.TestCase):
         app._set_assistant_status("Ash: Speaking...")
 
         app._show_assistant_orb.assert_called_once_with("speaking")
+
+    def test_standby_hides_the_orb_until_right_control_is_held(self) -> None:
+        app = create_app()
+        app.root = Mock()
+        app._show_assistant_orb = Mock()
+        app._hide_assistant_orb = Mock()
+
+        app._set_assistant_status("Ash: Standby")
+
+        app._show_assistant_orb.assert_not_called()
+        app._hide_assistant_orb.assert_called_once_with()
+
+    def test_clicking_orb_invalidates_requests_and_stops_speech(self) -> None:
+        app = create_app()
+        app._assistant_busy.set()
+        app._run_on_ui_thread = Mock(side_effect=lambda callback: callback())
+        app._set_assistant_status = Mock()
+        app._hide_assistant_orb = Mock()
+
+        with patch(
+            "main.ash_assistant.interrupt_speech",
+            side_effect=lambda event: event.set(),
+        ) as interrupt:
+            app._stop_assistant_voice()
+
+        self.assertEqual(app._request_token, 1)
+        self.assertTrue(app._voice_stop.is_set())
+        self.assertFalse(app._assistant_busy.is_set())
+        interrupt.assert_called_once_with(app._voice_stop)
+        app._hide_assistant_orb.assert_called_once_with()
+
+    def test_assistant_speaks_without_a_mid_playback_microphone_monitor(self) -> None:
+        app = create_app()
+        app._run_on_ui_thread = Mock(side_effect=lambda callback: callback())
+        app.settings = {}
+
+        with (
+            patch("main.ash_assistant.get_gemini_api_key", return_value="key"),
+            patch(
+                "main.ash_assistant.classify_voice_command",
+                return_value={
+                    "action": "QUERY_SCHEDULE",
+                    "response": "The answer",
+                },
+            ),
+            patch(
+                "main.ash_assistant.clean_bangla_response",
+                side_effect=lambda value: value,
+            ),
+            patch("main.ash_assistant.speak_reply") as speak,
+        ):
+            app._answer_voice_question(
+                "What is my schedule?",
+                generation=app.listener_generation,
+                listener_stop=app._wake_stop,
+                voice_stop=app._voice_stop,
+                busy_event=app._assistant_busy,
+                request_token=0,
+            )
+
+        speak.assert_called_once_with("The answer", app._voice_stop)
+        self.assertFalse(app._voice_stop.is_set())
+        self.assertFalse(app._assistant_busy.is_set())
+
+    def test_stale_request_does_not_speak_after_a_newer_token_arrives(self) -> None:
+        app = create_app()
+        app._run_on_ui_thread = Mock(side_effect=lambda callback: callback())
+
+        def classify_and_supersede(*_args: object, **_kwargs: object) -> dict:
+            app._next_voice_request_token()
+            return {"action": "QUERY_SCHEDULE", "response": "Old response"}
+
+        with (
+            patch("main.ash_assistant.get_gemini_api_key", return_value="key"),
+            patch(
+                "main.ash_assistant.classify_voice_command",
+                side_effect=classify_and_supersede,
+            ),
+            patch("main.ash_assistant.speak_reply") as speak,
+        ):
+            app._answer_voice_question(
+                "What is my schedule?",
+                generation=app.listener_generation,
+                listener_stop=app._wake_stop,
+                voice_stop=app._voice_stop,
+                busy_event=app._assistant_busy,
+            )
+
+        speak.assert_not_called()
 
     @patch("main.AssistantOrb")
     def test_existing_orb_is_reused_instead_of_opening_another_window(
@@ -656,58 +842,23 @@ class VoiceListenerLifecycleTests(unittest.TestCase):
 class TaskCheckinFlowTests(unittest.TestCase):
     def _app(self) -> main.StudyPlannerApp:
         app = object.__new__(main.StudyPlannerApp)
-        app._voice_mic_lock = threading.Lock()
         app._task_checkin_stop = threading.Event()
         app._run_on_ui_thread = Mock(side_effect=lambda callback: callback())
         app._finish_task_checkin_flow = Mock()
         return app
 
-    def test_yes_response_marks_the_task_complete(self) -> None:
-        app = self._app()
-        with (
-            patch("main.ash_assistant.speak_reply"),
-            patch(
-                "main.ash_assistant.listen_for_task_checkin",
-                return_value="হ্যাঁ, হয়ে গেছে",
-            ),
-            patch("main.database.set_task_status") as set_status,
-        ):
-            app._run_task_checkin_flow(12, 34, "Study chapter")
-
-        set_status.assert_called_once_with(34, "Done")
-        app._finish_task_checkin_flow.assert_called_once()
-        self.assertEqual(app._finish_task_checkin_flow.call_args.args[0], "done")
-
-    def test_no_response_marks_schedule_incomplete_and_leaves_task_pending(self) -> None:
+    def test_checkin_uses_buttons_without_opening_a_background_microphone(self) -> None:
         app = self._app()
         with (
             patch("main.ash_assistant.speak_reply") as speak,
-            patch(
-                "main.ash_assistant.listen_for_task_checkin",
-                return_value="না",
-            ),
-            patch("main.database.set_schedule_checkin_status") as set_status,
-            patch("main.database.set_task_status") as task_status,
-        ):
-            app._run_task_checkin_flow(12, 34, "Study chapter")
-
-        set_status.assert_called_once_with(12, "incomplete")
-        task_status.assert_not_called()
-        self.assertEqual(speak.call_count, 2)
-        self.assertEqual(app._finish_task_checkin_flow.call_args.args[0], "incomplete")
-
-    def test_no_voice_response_leaves_task_pending_and_requests_manual_action(
-        self,
-    ) -> None:
-        app = self._app()
-        with (
-            patch("main.ash_assistant.speak_reply"),
-            patch("main.ash_assistant.listen_for_task_checkin", return_value=""),
+            patch("main.ash_assistant.listen_for_task_checkin") as listen,
             patch("main.database.set_task_status") as set_status,
             patch("main.database.extend_task_schedule") as extend,
         ):
-            app._run_task_checkin_flow(12, 34, "Study chapter")
+            app._run_task_checkin_flow(12, "Study chapter")
 
+        speak.assert_called_once()
+        listen.assert_not_called()
         set_status.assert_not_called()
         extend.assert_not_called()
         self.assertEqual(app._finish_task_checkin_flow.call_args.args[0], "timeout")

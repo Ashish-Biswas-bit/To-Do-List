@@ -81,6 +81,11 @@ _WHISPER_NOISE_PHRASES = (
     "subtitles",
     "mbc",
 )
+VOICE_MIN_ACTIVE_DURATION = 1.0
+VOICE_DYNAMIC_ENERGY_ADJUSTMENT_DAMPING = 0.3
+VOICE_DYNAMIC_ENERGY_RATIO = 2.0
+MICROPHONE_MIN_ENERGY_THRESHOLD = 800
+MICROPHONE_AMBIENT_ENERGY_MULTIPLIER = 2.5
 
 
 def configure_microphone_sensitivity(value: float) -> None:
@@ -94,7 +99,7 @@ def configure_microphone_sensitivity(value: float) -> None:
 def _mic_energy_threshold() -> int:
     with _MIC_SENSITIVITY_LOCK:
         sensitivity = _MIC_SENSITIVITY
-    return int(400 / sensitivity)
+    return int(500 / sensitivity)
 
 
 class GeminiUnavailableError(RuntimeError):
@@ -745,6 +750,20 @@ def extract_google_gemini_text(payload: object) -> str:
     )
 
 
+def _extract_first_json_object(response: str) -> dict[str, Any]:
+    decoder = json.JSONDecoder()
+    for start, character in enumerate(response):
+        if character != "{":
+            continue
+        try:
+            payload, _ = decoder.raw_decode(response, start)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(payload, dict):
+            return payload
+    raise ValueError("The response did not contain a valid JSON object.")
+
+
 def clean_bangla_response(text: str) -> str:
     cleaned = re.sub(r"\*\*|__|[*#`]", " ", text)
     has_bangla = re.search(r"[\u0980-\u09ff]", cleaned) is not None
@@ -818,7 +837,10 @@ def _ask_google_gemini(
     }
 
     last_issue = "No model returned a response."
-    for model_name in get_google_gemini_model_chain(model):
+    model_names = get_google_gemini_model_chain(model)
+    if structured_output:
+        model_names = model_names[:1]
+    for model_name in model_names:
         request_payload = {
             "systemInstruction": {"parts": [{"text": system_prompt}]},
             "contents": [
@@ -843,18 +865,21 @@ def _ask_google_gemini(
                 params={"key": api_key.strip()},
                 headers=headers,
                 json=request_payload,
-                timeout=(4, 8),
+                timeout=(2, 4) if structured_output else (4, 8),
             )
             response_body = getattr(response, "text", "")
             if response.status_code == 400 and "INVALID_ARGUMENT" in str(
                 response_body
-            ).upper():
+            ).upper() and not structured_output:
+                retry_generation_config: dict[str, Any] = {
+                    "temperature": 0.1 if structured_output else 0.6,
+                    "maxOutputTokens": 450,
+                }
+                if structured_output:
+                    retry_generation_config["responseMimeType"] = "application/json"
                 retry_payload = {
                     **request_payload,
-                    "generationConfig": {
-                        "temperature": 0.6,
-                        "maxOutputTokens": 450,
-                    },
+                    "generationConfig": retry_generation_config,
                 }
                 LOGGER.info(
                     "Gemini model %s returned INVALID_ARGUMENT; retrying with "
@@ -866,7 +891,7 @@ def _ask_google_gemini(
                     params={"key": api_key.strip()},
                     headers=headers,
                     json=retry_payload,
-                    timeout=(4, 8),
+                    timeout=(2, 4) if structured_output else (4, 8),
                 )
         except requests.RequestException as exc:
             last_issue = (
@@ -927,7 +952,7 @@ def ask_groq_chat(
             "Content-Type": "application/json",
         },
         json=request_payload,
-        timeout=(4, 10),
+        timeout=(2, 4) if structured_output else (4, 10),
     )
     if response.status_code >= 400:
         raise GroqUnavailableError(
@@ -947,11 +972,10 @@ def ask_groq_chat(
     reply = reply.strip()
     if structured_output:
         try:
-            if not isinstance(json.loads(reply), dict):
-                raise ValueError("Expected a JSON object.")
-        except (json.JSONDecodeError, ValueError) as exc:
+            payload = _extract_first_json_object(reply)
+        except ValueError as exc:
             raise GroqUnavailableError("Groq returned invalid structured output.") from exc
-        return reply
+        return json.dumps(payload, ensure_ascii=False)
     return clean_bangla_response(reply)
 
 
@@ -1262,20 +1286,27 @@ def classify_voice_command(
         now=local_now,
         structured_output=True,
     ).strip()
-    if response.startswith("```"):
-        response = re.sub(r"^```(?:json)?\s*|\s*```$", "", response, flags=re.IGNORECASE)
     try:
-        payload = json.loads(response)
-    except json.JSONDecodeError as exc:
-        raise RuntimeError("The AI returned an invalid voice action.") from exc
-    if not isinstance(payload, dict) or payload.get("action") not in {
+        payload = _extract_first_json_object(response)
+    except ValueError:
+        LOGGER.warning(
+            "The AI returned no valid JSON voice action; using a safe schedule query."
+        )
+        return _safe_query_fallback(question, local_now)
+    supported_actions = {
         "ADD_SCHEDULE",
         "EDIT_SCHEDULE",
         "CANCEL_SCHEDULE",
         "MARK_COMPLETE",
         "QUERY_SCHEDULE",
-    }:
-        raise RuntimeError("The AI returned an unsupported voice action.")
+    }
+    action = payload.get("action")
+    if not isinstance(action, str) or action not in supported_actions:
+        LOGGER.warning(
+            "The AI returned unsupported voice action %r; using a safe schedule query.",
+            action,
+        )
+        return _safe_query_fallback(question, local_now)
     if payload["action"] == "ADD_SCHEDULE" and isinstance(
         payload.get("title"), str
     ):
@@ -2006,6 +2037,14 @@ def _local_action_query(response: str, target_day: date) -> dict[str, Any]:
         "response": response,
         "target_date": target_day.isoformat(),
     }
+
+
+def _safe_query_fallback(question: str, local_now: datetime) -> dict[str, Any]:
+    target_day = extract_target_date(question, local_now) or local_now.date()
+    return _local_action_query(
+        build_local_voice_answer(question, local_now),
+        target_day,
+    )
 
 
 def _is_database_record_query(question: str) -> bool:
@@ -3181,7 +3220,10 @@ def _speech_recognition_module() -> Any:
     return sr
 
 
-def _audio_meets_minimum_duration(audio: Any) -> bool:
+def _audio_meets_minimum_duration(
+    audio: Any,
+    minimum_duration: float = 0.9,
+) -> bool:
     try:
         frame_data = audio.frame_data
         if not isinstance(frame_data, (bytes, bytearray, memoryview)):
@@ -3196,11 +3238,15 @@ def _audio_meets_minimum_duration(audio: Any) -> bool:
     if bytes_per_second <= 0:
         return False
     duration = len(frame_data) / bytes_per_second
-    return 0.9 <= duration <= 10.0
+    return minimum_duration <= duration <= 10.0
 
 
 def _audio_passes_human_speech_gate(
-    audio: Any, energy_threshold: int | float | None = None
+    audio: Any,
+    energy_threshold: int | float | None = None,
+    *,
+    minimum_total_duration: float = 0.9,
+    minimum_active_duration: float = VOICE_MIN_ACTIVE_DURATION,
 ) -> bool:
     try:
         frame_data = audio.frame_data
@@ -3214,7 +3260,7 @@ def _audio_passes_human_speech_gate(
         return True
     if sample_rate <= 0 or sample_width not in (1, 2, 4):
         return False
-    if not _audio_meets_minimum_duration(audio):
+    if not _audio_meets_minimum_duration(audio, minimum_total_duration):
         return False
 
     raw_frames = bytes(frame_data)
@@ -3229,7 +3275,7 @@ def _audio_passes_human_speech_gate(
                 sample_format, raw_frames[:usable_length]
             )
         ]
-    if len(samples) < sample_rate:
+    if len(samples) < max(1, round(sample_rate * minimum_total_duration)):
         return False
 
     frame_size = max(1, round(sample_rate * 0.02))
@@ -3265,8 +3311,8 @@ def _audio_passes_human_speech_gate(
         else 0.0
     )
     return (
-        0.9 <= active_duration <= 10.0
-        and peak_rms > ambient_rms * 2.5
+        minimum_active_duration <= active_duration <= 10.0
+        and peak_rms > ambient_rms * 3.5
         and 0.008 <= active_zcr <= 0.35
     )
 
@@ -3394,12 +3440,18 @@ def _recognize(
     recognizer: Any,
     groq_api_key: str = "",
     languages: tuple[str, ...] = ("bn-BD",),
+    *,
+    minimum_total_duration: float = 0.9,
+    minimum_active_duration: float = VOICE_MIN_ACTIVE_DURATION,
 ) -> str:
-    if not _audio_meets_minimum_duration(audio):
+    if not _audio_meets_minimum_duration(audio, minimum_total_duration):
         LOGGER.debug("Discarded audio shorter than the minimum speech duration.")
         return ""
     if not _audio_passes_human_speech_gate(
-        audio, getattr(recognizer, "energy_threshold", None)
+        audio,
+        getattr(recognizer, "energy_threshold", None),
+        minimum_total_duration=minimum_total_duration,
+        minimum_active_duration=minimum_active_duration,
     ):
         LOGGER.debug("Discarded audio that did not pass the human-speech gate.")
         return ""
@@ -3436,16 +3488,14 @@ def _recognize(
 
 
 _WAKE_WORD_PATTERN = re.compile(
-    r"(?<!\w)(?:hey[\s,]+ash|hi[\s,]+ash|he[\s,]+ash|hey[\s,]+aish|"
-    r"hay[\s,]+ash|hey[\s,]+as|hey[\s,]+s|ok[\s,]+ash|"
-    r"ash(?=[,،]|\b)|aish|ei[\s,]+ash|"
-    r"হেয়ার|হেয়ার|হে[\s,]+আস|হে[\s,]+আশ|হেই[\s,]+আশ|"
-    r"হেই[\s,]+অ্যাশ|হে[\s,]+অ্যাশ|এই[\s,]+অ্যাশ|এশ|অ্যাশ)(?!\w)",
+    r"(?<!\w)(?:hey[\s,]+ash|hi[\s,]+ash|he[\s,]+ash|"
+    r"হেয়ার|হেয়ার|হেই[\s,]+অ্যাশ|হেই[\s,]+আশ|"
+    r"হে[\s,]+অ্যাশ|হে[\s,]+আশ)(?!\w)",
     re.IGNORECASE,
 )
 
-VOICE_PAUSE_THRESHOLD = 1.2
-VOICE_NON_SPEAKING_DURATION = 0.5
+VOICE_PAUSE_THRESHOLD = 1.0
+VOICE_NON_SPEAKING_DURATION = 0.4
 VOICE_PHRASE_TIME_LIMIT = 20
 VOICE_FOLLOW_UP_TIMEOUT = 8
 
@@ -3453,14 +3503,114 @@ def extract_wake_command(text: str) -> str | None:
     match = _WAKE_WORD_PATTERN.search(text)
     if match is None:
         return None
-    return text[match.end() :].strip(" \t,.;:!?-")
+    command = text[match.end() :].strip(" \t,.;:!?-")
+    while command:
+        repeated_wake = _WAKE_WORD_PATTERN.match(command)
+        if repeated_wake is None:
+            break
+        command = command[repeated_wake.end() :].strip(" \t,.;:!?-")
+    return command
 
 
 def _has_wake_word(text: str) -> bool:
     return extract_wake_command(text) is not None
 
 
+def _normalize_voice_control_command(text: str) -> str:
+    normalized = re.sub(r"[^\w\u0980-\u09ff]+", " ", text.casefold())
+    return re.sub(r"\s+", " ", normalized).strip()
+
+
+def is_open_app_command(text: str) -> bool:
+    normalized = _normalize_voice_control_command(text)
+    wake_command = extract_wake_command(normalized)
+    if wake_command is not None:
+        normalized = _normalize_voice_control_command(wake_command)
+    phrases = (
+        "open studyflow",
+        "studyflow open",
+        "open study flow",
+        "open interface",
+        "show interface",
+        "show app",
+        "open app",
+        "studyflow open koro",
+        "interface open koro",
+        "স্টাডিফ্লো ওপেন করো",
+        "স্টাডি ফ্লো ওপেন করো",
+        "ইন্টারফেস ওপেন করো",
+        "অ্যাপ ওপেন করো",
+        "অ্যাপ দেখাও",
+        "সামনে আনো",
+    )
+    padded_command = f" {normalized} "
+    return any(
+        f" {phrase} " in padded_command
+        for phrase in phrases
+    )
+
+
+def is_app_exit_command(text: str) -> bool:
+    normalized = _normalize_voice_control_command(text)
+    wake_command = extract_wake_command(normalized)
+    if wake_command is not None:
+        normalized = _normalize_voice_control_command(wake_command)
+    if re.search(
+        r"\b(?:do not|don t|dont|never|not)\s+(?:exit|close|quit)\b",
+        normalized,
+    ):
+        return False
+    if normalized in {
+        "exit",
+        "please exit",
+        "exit now",
+        "please exit now",
+    }:
+        return True
+    phrases = (
+        "exit app",
+        "exit studyflow",
+        "close app",
+        "close studyflow",
+        "quit app",
+        "এক্সিট",
+        "অ্যাপ বন্ধ করো",
+        "স্টাডিফ্লো বন্ধ করো",
+        "অ্যাপ ক্লোজ করো",
+    )
+    padded_command = f" {normalized} "
+    return any(
+        f" {phrase} " in padded_command
+        for phrase in phrases
+    )
+
+
+def is_voice_dismissal_command(text: str) -> bool:
+    normalized = _normalize_voice_control_command(text)
+    wake_command = extract_wake_command(normalized)
+    if wake_command is not None:
+        normalized = _normalize_voice_control_command(wake_command)
+    if normalized in {
+        "stop",
+        "quiet",
+        "shut up",
+        "বন্ধ হও",
+        "থামো",
+        "চুপ করো",
+    }:
+        return True
+    return normalized in {
+        "please stop",
+        "please be quiet",
+        "চুপ",
+    }
+
+
 def _is_meaningful_transcript(text: str) -> bool:
+    if is_app_exit_command(text) or is_open_app_command(text):
+        return True
+    if is_voice_dismissal_command(text):
+        return True
     if re.search(r"[\u0980-\u09ff]+-[\u0980-\u09ff]+", text):
         return False
     tokens: list[str] = []
@@ -3490,7 +3640,11 @@ def _is_meaningful_transcript(text: str) -> bool:
         "schedule", "schedules", "routine", "class", "classes",
         "task", "tasks", "today", "tomorrow", "what", "add", "done",
         "cancel", "change", "hello", "yes", "no", "please", "tell",
-        "show", "check", "time", "when",
+        "show", "check", "time", "when", "open", "interface", "app",
+        "studyflow", "study", "flow", "close", "quit", "exit", "stop",
+        "quiet", "shut",
+        "স্টাডিফ্লো", "স্টাডি", "ফ্লো", "ওপেন", "ইন্টারফেস", "অ্যাপ",
+        "বন্ধ", "ক্লোজ", "সামনে", "আনো",
         "হ্যাঁ", "হ্যা", "না", "হবে", "হয়েছে", "হয়েছে", "হয়ে", "গেছে",
         "আছে", "করে", "দাও", "দেখাও", "করো", "কখন", "কোথায়", "কোথায়",
         "পরের", "পরবর্তী", "পড়ব", "পড়ব", "পড়তে", "পড়তে",
@@ -3508,11 +3662,14 @@ def needs_follow_up(command: str) -> bool:
 def _recognize_wake_word(
     audio: Any, recognizer: Any, groq_api_key: str = ""
 ) -> str:
-    if not _audio_meets_minimum_duration(audio):
+    if not _audio_meets_minimum_duration(audio, minimum_duration=0.35):
         LOGGER.debug("Discarded wake-word audio shorter than the minimum duration.")
         return ""
     if not _audio_passes_human_speech_gate(
-        audio, getattr(recognizer, "energy_threshold", None)
+        audio,
+        getattr(recognizer, "energy_threshold", None),
+        minimum_total_duration=0.35,
+        minimum_active_duration=0.2,
     ):
         LOGGER.debug("Discarded wake-word audio that did not pass the speech gate.")
         return ""
@@ -3563,16 +3720,27 @@ def _apply_microphone_threshold(recognizer: Any) -> None:
         sensitivity = _MIC_SENSITIVITY
     recognizer.energy_threshold = max(
         650,
-        int(max(float(ambient_threshold) * 2.2, 650.0) / sensitivity),
+        int(
+            max(
+                float(ambient_threshold) * MICROPHONE_AMBIENT_ENERGY_MULTIPLIER,
+                float(MICROPHONE_MIN_ENERGY_THRESHOLD),
+            )
+            / sensitivity
+        ),
     )
 
 
 def _calibrate_microphone(recognizer: Any, source: Any) -> None:
     recognizer.dynamic_energy_threshold = False
+    recognizer.dynamic_energy_adjustment_damping = (
+        VOICE_DYNAMIC_ENERGY_ADJUSTMENT_DAMPING
+    )
+    recognizer.dynamic_energy_ratio = VOICE_DYNAMIC_ENERGY_RATIO
     recognizer.energy_threshold = _mic_energy_threshold()
     recognizer.adjust_for_ambient_noise(source, duration=1.0)
     recognizer._ash_ambient_energy_threshold = float(recognizer.energy_threshold)
     _apply_microphone_threshold(recognizer)
+    recognizer.dynamic_energy_threshold = True
 
 
 def _wait_for_speech_cooldown(stop_event: threading.Event) -> bool:
@@ -3586,6 +3754,158 @@ def _wait_for_speech_cooldown(stop_event: threading.Event) -> bool:
             return not stop_event.is_set()
         if stop_event.wait(min(remaining, 0.05)):
             return False
+
+
+def _hold_to_talk_transcript(
+    audio: Any,
+    recognizer: Any,
+) -> str:
+    if not _audio_passes_human_speech_gate(
+        audio,
+        getattr(recognizer, "energy_threshold", None),
+        minimum_total_duration=0.25,
+        minimum_active_duration=0.2,
+    ):
+        return ""
+    recognizer.operation_timeout = 8.0
+    speech_recognition = _speech_recognition_module()
+    try:
+        transcript = recognizer.recognize_google(
+            audio,
+            language="bn-BD",
+        ).strip()
+    except speech_recognition.UnknownValueError:
+        LOGGER.info("Google STT could not understand the Push-to-Talk audio.")
+        return ""
+    except speech_recognition.RequestError:
+        LOGGER.exception("Google STT failed for the Push-to-Talk recording.")
+        raise
+    if not transcript or not _is_valid_stt_transcript(transcript):
+        return ""
+    _print_heard(transcript)
+    wake_command = extract_wake_command(transcript)
+    if wake_command is not None:
+        transcript = wake_command
+    return transcript if _is_meaningful_transcript(transcript) else ""
+
+
+def record_push_to_talk(
+    hold_down: threading.Event,
+    duration: Callable[[], float],
+) -> str:
+    if not hold_down.is_set():
+        return ""
+    import pyaudio
+
+    speech_recognition = _speech_recognition_module()
+    recognizer = speech_recognition.Recognizer()
+    recognizer.energy_threshold = _mic_energy_threshold()
+    recognizer.operation_timeout = 8.0
+    sample_rate = 16000
+    sample_width = 2
+    frames_per_buffer = 1024
+    read_size = 256
+    maximum_reads = sample_rate * 15 // read_size
+    frames: list[bytes] = []
+    audio_interface = pyaudio.PyAudio()
+    stream: Any | None = None
+    print("[Ash PTT] Recording started...", flush=True)
+    try:
+        stream = audio_interface.open(
+            format=pyaudio.paInt16,
+            channels=1,
+            rate=sample_rate,
+            input=True,
+            frames_per_buffer=frames_per_buffer,
+        )
+        while hold_down.is_set():
+            frame = stream.read(read_size, exception_on_overflow=False)
+            if len(frames) < maximum_reads:
+                frames.append(frame)
+    finally:
+        if stream is not None:
+            try:
+                stream.stop_stream()
+            except Exception:
+                LOGGER.warning(
+                    "Could not stop the Push-to-Talk audio stream.",
+                    exc_info=True,
+                )
+            try:
+                stream.close()
+            except Exception:
+                LOGGER.warning(
+                    "Could not close the Push-to-Talk audio stream.",
+                    exc_info=True,
+                )
+        try:
+            audio_interface.terminate()
+        except Exception:
+            LOGGER.warning(
+                "Could not terminate the Push-to-Talk audio interface.",
+                exc_info=True,
+            )
+
+    captured_seconds = len(frames) * read_size / sample_rate
+    print(
+        f"[Ash PTT] Captured {captured_seconds:.1f}s of audio, transcribing...",
+        flush=True,
+    )
+    if duration() < 0.25 or captured_seconds < 0.25:
+        return ""
+    audio = speech_recognition.AudioData(
+        b"".join(frames),
+        sample_rate,
+        sample_width,
+    )
+    return _hold_to_talk_transcript(audio, recognizer)
+
+
+def _capture_hold_to_talk(
+    source: Any,
+    recognizer: Any,
+    hold_down: threading.Event,
+    microphone_lock: threading.Lock,
+    stop_event: threading.Event,
+    duration: Callable[[], float],
+) -> str:
+    if duration() < 0.25 or not hold_down.is_set():
+        return ""
+    try:
+        sample_rate = int(source.SAMPLE_RATE)
+        sample_width = int(source.SAMPLE_WIDTH)
+        chunk_size = int(source.CHUNK)
+    except (AttributeError, TypeError, ValueError):
+        LOGGER.warning("Hold-to-talk microphone source is unavailable.")
+        return ""
+    if sample_rate <= 0 or sample_width not in (1, 2, 4) or chunk_size <= 0:
+        LOGGER.warning("Hold-to-talk received invalid microphone parameters.")
+        return ""
+
+    frames: list[bytes] = []
+    maximum_duration = float(VOICE_PHRASE_TIME_LIMIT)
+    with microphone_lock:
+        while (
+            hold_down.is_set()
+            and not stop_event.is_set()
+            and len(frames) * chunk_size / sample_rate < maximum_duration
+        ):
+            try:
+                frame = source.stream.read(chunk_size)
+            except _WakeListenerStopped:
+                return ""
+            if not isinstance(frame, (bytes, bytearray)):
+                continue
+            frames.append(bytes(frame))
+    if stop_event.is_set() or duration() < 0.25 or not frames:
+        return ""
+
+    audio = _speech_recognition_module().AudioData(
+        b"".join(frames),
+        sample_rate,
+        sample_width,
+    )
+    return _hold_to_talk_transcript(audio, recognizer)
 
 
 class _StopAwareStream:
@@ -3637,6 +3957,10 @@ def _listen_for_wake_word_impl(
     direct_mode_enabled: Callable[[], bool] | None = None,
     on_listening: Callable[[], None] | None = None,
     listener_enabled: Callable[[], bool] | None = None,
+    hold_to_talk_down: threading.Event | None = None,
+    hold_to_talk_pending: threading.Event | None = None,
+    hold_to_talk_duration: Callable[[], float] | None = None,
+    on_hold_to_talk_finished: Callable[[bool], None] | None = None,
 ) -> None:
     global _ACTIVE_WAKE_STREAM
     try:
@@ -3652,7 +3976,10 @@ def _listen_for_wake_word_impl(
     recognizer.non_speaking_duration = VOICE_NON_SPEAKING_DURATION
     recognizer.energy_threshold = _mic_energy_threshold()
     recognizer.dynamic_energy_threshold = False
-    recognizer.dynamic_energy_adjustment_damping = 0.15
+    recognizer.dynamic_energy_adjustment_damping = (
+        VOICE_DYNAMIC_ENERGY_ADJUSTMENT_DAMPING
+    )
+    recognizer.dynamic_energy_ratio = VOICE_DYNAMIC_ENERGY_RATIO
     wake_stream: _StopAwareStream | None = None
     try:
         with _MICROPHONE_SESSION_LOCK:
@@ -3665,16 +3992,111 @@ def _listen_for_wake_word_impl(
                     on_listening()
                 _calibrate_microphone(recognizer, source)
                 recalibrate_at = time_module.monotonic() + 30.0
+
+                def process_transcript(
+                    transcript: str,
+                    *,
+                    hold_to_talk: bool = False,
+                ) -> None:
+                    if not transcript or not _is_meaningful_transcript(transcript):
+                        return
+                    _print_heard(transcript)
+                    if on_heard is not None:
+                        on_heard(transcript)
+                    if hold_to_talk or _has_wake_word(transcript):
+                        busy_event.set()
+                        on_wake(source, recognizer, transcript)
+
                 while not stop_event.is_set():
                     if listener_enabled is not None and not listener_enabled():
                         busy_event.wait(0.1)
                         continue
                     if busy_event.wait(0.1):
+                        if (
+                            hold_to_talk_pending is not None
+                            and hold_to_talk_pending.is_set()
+                            and hold_to_talk_down is not None
+                            and hold_to_talk_down.is_set()
+                            and hold_to_talk_duration is not None
+                        ):
+                            try:
+                                transcript = _capture_hold_to_talk(
+                                    source,
+                                    recognizer,
+                                    hold_to_talk_down,
+                                    microphone_lock,
+                                    stop_event,
+                                    hold_to_talk_duration,
+                                )
+                            except Exception:
+                                LOGGER.exception(
+                                    "Hold-to-talk microphone capture failed."
+                                )
+                                transcript = ""
+                            hold_to_talk_pending.clear()
+                            if on_hold_to_talk_finished is not None:
+                                on_hold_to_talk_finished(bool(transcript))
+                            process_transcript(transcript, hold_to_talk=True)
+                        elif (
+                            hold_to_talk_pending is not None
+                            and hold_to_talk_pending.is_set()
+                            and hold_to_talk_down is not None
+                            and not hold_to_talk_down.is_set()
+                        ):
+                            hold_to_talk_pending.clear()
+                            if on_hold_to_talk_finished is not None:
+                                on_hold_to_talk_finished(False)
+                        else:
+                            busy_event.wait(0.05)
+                        continue
+                    if (
+                        hold_to_talk_pending is not None
+                        and hold_to_talk_pending.is_set()
+                        and hold_to_talk_down is not None
+                        and hold_to_talk_down.is_set()
+                        and hold_to_talk_duration is not None
+                    ):
+                        try:
+                            transcript = _capture_hold_to_talk(
+                                source,
+                                recognizer,
+                                hold_to_talk_down,
+                                microphone_lock,
+                                stop_event,
+                                hold_to_talk_duration,
+                            )
+                        except Exception:
+                            LOGGER.exception(
+                                "Hold-to-talk microphone capture failed."
+                            )
+                            transcript = ""
+                        hold_to_talk_pending.clear()
+                        if on_hold_to_talk_finished is not None:
+                            on_hold_to_talk_finished(bool(transcript))
+                        process_transcript(transcript, hold_to_talk=True)
+                        continue
+                    if (
+                        hold_to_talk_pending is not None
+                        and hold_to_talk_pending.is_set()
+                        and hold_to_talk_down is not None
+                        and not hold_to_talk_down.is_set()
+                        and hold_to_talk_duration is not None
+                        and hold_to_talk_duration() < 0.25
+                    ):
+                        hold_to_talk_pending.clear()
+                        if on_hold_to_talk_finished is not None:
+                            on_hold_to_talk_finished(False)
                         continue
                     if time_module.monotonic() >= recalibrate_at:
                         _calibrate_microphone(recognizer, source)
                         recalibrate_at = time_module.monotonic() + 30.0
-                    if not _wait_for_speech_cooldown(stop_event):
+                    if (
+                        (
+                            hold_to_talk_pending is None
+                            or not hold_to_talk_pending.is_set()
+                        )
+                        and not _wait_for_speech_cooldown(stop_event)
+                    ):
                         break
                     _apply_microphone_threshold(recognizer)
                     try:
@@ -3690,10 +4112,19 @@ def _listen_for_wake_word_impl(
                                 continue
                             audio = recognizer.listen(
                                 source,
-                                timeout=1.5,
+                                timeout=0.25,
                                 phrase_time_limit=VOICE_PHRASE_TIME_LIMIT,
                             )
                     except sr.WaitTimeoutError:
+                        if (
+                            hold_to_talk_pending is not None
+                            and hold_to_talk_pending.is_set()
+                            and hold_to_talk_down is not None
+                            and not hold_to_talk_down.is_set()
+                        ):
+                            hold_to_talk_pending.clear()
+                            if on_hold_to_talk_finished is not None:
+                                on_hold_to_talk_finished(False)
                         continue
                     except _WakeListenerStopped:
                         if stop_event.is_set():
@@ -3717,8 +4148,32 @@ def _listen_for_wake_word_impl(
                         )
                     ):
                         continue
+                    if (
+                        hold_to_talk_pending is not None
+                        and hold_to_talk_pending.is_set()
+                        and hold_to_talk_duration is not None
+                    ):
+                        try:
+                            transcript = (
+                                _hold_to_talk_transcript(audio, recognizer)
+                                if hold_to_talk_duration() >= 0.25
+                                else ""
+                            )
+                        except Exception:
+                            LOGGER.exception(
+                                "Hold-to-talk transcription failed."
+                            )
+                            transcript = ""
+                        hold_to_talk_pending.clear()
+                        if on_hold_to_talk_finished is not None:
+                            on_hold_to_talk_finished(bool(transcript))
+                        process_transcript(transcript, hold_to_talk=True)
+                        continue
                     if not _audio_passes_human_speech_gate(
-                        audio, recognizer.energy_threshold
+                        audio,
+                        recognizer.energy_threshold,
+                        minimum_total_duration=0.35,
+                        minimum_active_duration=0.2,
                     ):
                         _calibrate_microphone(recognizer, source)
                         recalibrate_at = time_module.monotonic() + 30.0
@@ -3734,19 +4189,9 @@ def _listen_for_wake_word_impl(
                         if on_heard is not None:
                             on_heard(f"Transcription failed: {exc}")
                         continue
-                    if not transcript or not _is_meaningful_transcript(transcript):
+                    if not transcript or not _has_wake_word(transcript):
                         continue
-                    _print_heard(transcript)
-                    if on_heard is not None:
-                        on_heard(transcript)
-                    has_wake_word = _has_wake_word(transcript)
-                    direct_mode = (
-                        direct_mode_enabled is not None
-                        and direct_mode_enabled()
-                    )
-                    if has_wake_word or direct_mode:
-                        busy_event.set()
-                        on_wake(source, recognizer, transcript)
+                    process_transcript(transcript)
     except _WakeListenerStopped:
         if not stop_event.is_set():
             LOGGER.warning("Microphone stream stopped unexpectedly.")
@@ -3771,6 +4216,10 @@ def listen_for_wake_word(
     direct_mode_enabled: Callable[[], bool] | None = None,
     on_listening: Callable[[], None] | None = None,
     listener_enabled: Callable[[], bool] | None = None,
+    hold_to_talk_down: threading.Event | None = None,
+    hold_to_talk_pending: threading.Event | None = None,
+    hold_to_talk_duration: Callable[[], float] | None = None,
+    on_hold_to_talk_finished: Callable[[bool], None] | None = None,
 ) -> None:
     if not _WAKE_LISTENER_LOCK.acquire(blocking=False):
         LOGGER.warning("Ignoring duplicate Ash wake-listener request.")
@@ -3786,6 +4235,10 @@ def listen_for_wake_word(
             direct_mode_enabled,
             on_listening,
             listener_enabled,
+            hold_to_talk_down,
+            hold_to_talk_pending,
+            hold_to_talk_duration,
+            on_hold_to_talk_finished,
         )
     finally:
         _WAKE_LISTENER_LOCK.release()
@@ -3800,16 +4253,23 @@ def listen_after_wake(
         return ""
     recognizer.pause_threshold = VOICE_PAUSE_THRESHOLD
     recognizer.non_speaking_duration = VOICE_NON_SPEAKING_DURATION
-    audio = recognizer.listen(
-        source,
-        timeout=VOICE_FOLLOW_UP_TIMEOUT,
-        phrase_time_limit=VOICE_PHRASE_TIME_LIMIT,
-    )
+    sr = _speech_recognition_module()
+    try:
+        audio = recognizer.listen(
+            source,
+            timeout=VOICE_FOLLOW_UP_TIMEOUT,
+            phrase_time_limit=VOICE_PHRASE_TIME_LIMIT,
+        )
+    except sr.WaitTimeoutError:
+        return ""
     if stop_event.is_set():
         return ""
     transcript = _recognize(
         audio, recognizer, _get_groq_stt_key_for_fallback()
     ).strip()
+    wake_command = extract_wake_command(transcript)
+    if wake_command is not None:
+        transcript = wake_command
     return transcript if _is_meaningful_transcript(transcript) else ""
 
 
@@ -4711,14 +5171,14 @@ def _play_assistant_audio(path: Path, stop_event: threading.Event) -> None:
             if stop_event.is_set():
                 return
             _ASSISTANT_CHANNEL = channel
-        try:
             channel.play(sound)
+        try:
             while channel.get_busy() and not stop_event.wait(0.1):
                 pass
         finally:
-            if stop_event.is_set():
-                channel.stop()
             with _ASSISTANT_MUSIC_LOCK:
+                if stop_event.is_set():
+                    channel.stop()
                 if _ASSISTANT_CHANNEL is channel:
                     _ASSISTANT_CHANNEL = None
         return
@@ -4727,18 +5187,21 @@ def _play_assistant_audio(path: Path, stop_event: threading.Event) -> None:
             return
         _ASSISTANT_MUSIC_ACTIVE = True
     try:
-        pygame.mixer.music.load(str(path))
-        pygame.mixer.music.play()
+        with _ASSISTANT_MUSIC_LOCK:
+            if stop_event.is_set():
+                return
+            pygame.mixer.music.load(str(path))
+            pygame.mixer.music.play()
         while pygame.mixer.music.get_busy() and not stop_event.wait(0.1):
             pass
     finally:
         try:
-            pygame.mixer.music.stop()
-            pygame.mixer.music.unload()
+            with _ASSISTANT_MUSIC_LOCK:
+                pygame.mixer.music.stop()
+                pygame.mixer.music.unload()
+                _ASSISTANT_MUSIC_ACTIVE = False
         except pygame.error:
             LOGGER.debug("Could not unload assistant audio.", exc_info=True)
-        with _ASSISTANT_MUSIC_LOCK:
-            _ASSISTANT_MUSIC_ACTIVE = False
 
 
 def _speak_offline(text: str, stop_event: threading.Event) -> None:
@@ -4777,16 +5240,33 @@ def stop_speech() -> None:
     except ImportError:
         LOGGER.debug("Could not stop assistant audio.", exc_info=True)
         return
-    with _ASSISTANT_MUSIC_LOCK:
-        channel = _ASSISTANT_CHANNEL
-        music_active = _ASSISTANT_MUSIC_ACTIVE
     try:
-        if channel is not None:
-            channel.stop()
-        if pygame.mixer.get_init() and (
-            music_active or pygame.mixer.music.get_busy()
-        ):
-            pygame.mixer.music.stop()
-            pygame.mixer.music.unload()
+        with _ASSISTANT_MUSIC_LOCK:
+            channel = _ASSISTANT_CHANNEL
+            if channel is not None:
+                channel.stop()
+                _ASSISTANT_CHANNEL = None
+            if pygame.mixer.get_init() and (
+                _ASSISTANT_MUSIC_ACTIVE or pygame.mixer.music.get_busy()
+            ):
+                pygame.mixer.music.stop()
+                pygame.mixer.music.unload()
+            _ASSISTANT_MUSIC_ACTIVE = False
     except pygame.error:
         LOGGER.debug("Could not stop assistant audio.", exc_info=True)
+
+
+def interrupt_speech(stop_event: threading.Event) -> None:
+    stop_event.set()
+    try:
+        import pygame
+    except ImportError:
+        LOGGER.debug("Pygame is unavailable while interrupting speech.")
+    else:
+        try:
+            with _ASSISTANT_MUSIC_LOCK:
+                if pygame.mixer.get_init():
+                    pygame.mixer.music.stop()
+        except pygame.error:
+            LOGGER.debug("Could not immediately stop assistant music.", exc_info=True)
+    stop_speech()
