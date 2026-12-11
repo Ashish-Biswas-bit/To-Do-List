@@ -2215,12 +2215,76 @@ class AshAssistantTests(unittest.TestCase):
                 ash_assistant.speak_reply("Hello", threading.Event())
 
             speak.assert_called_once()
-            self.assertEqual(stop_audio.call_count, 2)
+            stop_audio.assert_called_once_with()
             self.assertFalse(ash_assistant._VOICE_SPEECH_ACTIVE.is_set())
             self.assertEqual(ash_assistant._VOICE_CAPTURE_BLOCKED_UNTIL, 124.2)
         finally:
             with ash_assistant._VOICE_CAPTURE_LOCK:
                 ash_assistant._VOICE_CAPTURE_BLOCKED_UNTIL = original_block_until
+
+    def test_duplicate_speech_request_does_not_queue_another_reply(self) -> None:
+        speech_started = threading.Event()
+        allow_speech_to_finish = threading.Event()
+
+        def block_speech(_text: str, _stop_event: threading.Event) -> None:
+            speech_started.set()
+            allow_speech_to_finish.wait(timeout=2)
+
+        first_stop = threading.Event()
+        second_stop = threading.Event()
+        with (
+            patch("ash_assistant._speak_reply", side_effect=block_speech) as speak,
+            patch("ash_assistant.stop_speech"),
+        ):
+            worker = threading.Thread(
+                target=ash_assistant.speak_reply,
+                args=("first reply", first_stop),
+                daemon=True,
+            )
+            worker.start()
+            try:
+                self.assertTrue(speech_started.wait(timeout=1))
+                ash_assistant.speak_reply("duplicate reply", second_stop)
+                self.assertEqual(speak.call_count, 1)
+            finally:
+                allow_speech_to_finish.set()
+                worker.join(timeout=2)
+        self.assertFalse(worker.is_alive())
+        self.assertFalse(ash_assistant._VOICE_SPEECH_ACTIVE.is_set())
+
+    def test_duplicate_wake_listener_request_is_ignored(self) -> None:
+        listener_started = threading.Event()
+        allow_listener_to_finish = threading.Event()
+
+        def block_listener(*_args: object) -> None:
+            listener_started.set()
+            allow_listener_to_finish.wait(timeout=2)
+
+        listener_args = (
+            threading.Event(),
+            threading.Event(),
+            threading.Lock(),
+            Mock(),
+            Mock(),
+        )
+        with patch(
+            "ash_assistant._listen_for_wake_word_impl",
+            side_effect=block_listener,
+        ) as listen:
+            worker = threading.Thread(
+                target=ash_assistant.listen_for_wake_word,
+                args=listener_args,
+                daemon=True,
+            )
+            worker.start()
+            try:
+                self.assertTrue(listener_started.wait(timeout=1))
+                ash_assistant.listen_for_wake_word(*listener_args)
+                self.assertEqual(listen.call_count, 1)
+            finally:
+                allow_listener_to_finish.set()
+                worker.join(timeout=2)
+        self.assertFalse(worker.is_alive())
 
     def test_offline_speech_is_skipped_when_no_female_voice_is_available(self) -> None:
         engine = Mock()

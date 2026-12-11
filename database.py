@@ -41,32 +41,6 @@ CATEGORIES = (
 )
 PRIORITIES = ("High", "Medium", "Low")
 DAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
-FIXED_WEEKLY_CLASSES = (
-    ("Computer Vision and Image Processing", "Tasin Sir", 5, "09:30", "10:20"),
-    ("Artificial Intelligence", "Rameswar Sir", 5, "10:20", "11:10"),
-    ("Machine Learning", "Raihan Sir", 1, "10:20", "11:10"),
-    ("Compiler Design", "Urme Maam", 1, "11:20", "12:10"),
-    ("Information Security and Control", "Istyaque Sir", 1, "12:10", "13:00"),
-    ("Computer Vision and Image Processing", "Tasin Sir", 1, "13:40", "14:30"),
-    (
-        "Compiler Design Laboratory / Artificial Intelligence Laboratory",
-        "Urme Maam",
-        2,
-        "09:30",
-        "11:10",
-    ),
-    ("Information Security and Control", "Istyaque Sir", 2, "11:20", "12:10"),
-    ("Compiler Design", "Urme Maam", 2, "12:10", "13:00"),
-    ("Artificial Intelligence", "Rameswar Sir", 2, "13:40", "14:30"),
-    ("Machine Learning", "Raihan Sir", 3, "12:10", "13:00"),
-    (
-        "Computer Vision and Image Processing Laboratory / Machine Learning Laboratory",
-        "Tasin Sir / Swapnil Sir",
-        3,
-        "13:40",
-        "15:20",
-    ),
-)
 DEFAULT_SETTINGS = {
     "class_lead_days": "0",
     "class_lead_hours": "0",
@@ -263,18 +237,6 @@ def initialize_database() -> None:
         ):
             if column not in class_columns:
                 connection.execute(f"ALTER TABLE weekly_classes ADD COLUMN {column} {definition}")
-        connection.execute(
-            """
-            CREATE TABLE IF NOT EXISTS fixed_class_exclusions (
-                course TEXT NOT NULL,
-                teacher TEXT NOT NULL,
-                weekday INTEGER NOT NULL,
-                start_time TEXT NOT NULL,
-                end_time TEXT NOT NULL,
-                PRIMARY KEY (course, teacher, weekday, start_time, end_time)
-            )
-            """
-        )
         connection.execute(
             "UPDATE weekly_classes SET event_type='project' WHERE event_type='task'"
         )
@@ -518,63 +480,6 @@ def initialize_database() -> None:
             WHERE key IN ('ai_provider', 'openrouter_base_url', 'openrouter_model')
             """
         )
-        _seed_fixed_classes(connection)
-
-
-def _seed_fixed_classes(connection: sqlite3.Connection) -> None:
-    for course, teacher, weekday, start_time, end_time in FIXED_WEEKLY_CLASSES:
-        excluded = connection.execute(
-            """
-            SELECT 1 FROM fixed_class_exclusions
-            WHERE course=? AND teacher=? AND weekday=? AND start_time=? AND end_time=?
-            """,
-            (course, teacher, weekday, start_time, end_time),
-        ).fetchone()
-        if excluded:
-            continue
-        existing = connection.execute(
-            """
-            SELECT id FROM weekly_classes
-            WHERE course=? AND teacher=? AND weekday=? AND start_time=? AND end_time=?
-              AND event_date IS NULL
-            LIMIT 1
-            """,
-            (course, teacher, weekday, start_time, end_time),
-        ).fetchone()
-        if existing:
-            connection.execute(
-                "UPDATE weekly_classes SET is_fixed_class=1 WHERE id=?", (existing["id"],)
-            )
-        else:
-            connection.execute(
-                """
-                INSERT INTO weekly_classes
-                    (course, teacher, weekday, start_time, end_time, is_fixed_class)
-                VALUES (?, ?, ?, ?, ?, 1)
-                """,
-                (course, teacher, weekday, start_time, end_time),
-            )
-
-
-def _exclude_fixed_class(
-    connection: sqlite3.Connection, item: sqlite3.Row
-) -> None:
-    if not item["is_fixed_class"]:
-        return
-    connection.execute(
-        """
-        INSERT OR IGNORE INTO fixed_class_exclusions
-            (course, teacher, weekday, start_time, end_time)
-        VALUES (?, ?, ?, ?, ?)
-        """,
-        (
-            item["course"],
-            item["teacher"],
-            item["weekday"],
-            item["start_time"],
-            item["end_time"],
-        ),
-    )
 
 
 def create_task(
@@ -983,8 +888,6 @@ def add_weekly_class(
                 ),
             )
             return int(cursor.lastrowid)
-        if existing_item is not None:
-            _exclude_fixed_class(connection, existing_item)
         connection.execute(
             """
             UPDATE weekly_classes SET course=?, teacher=?, location=?, weekday=?,
@@ -1008,7 +911,6 @@ def delete_weekly_class(class_id: int) -> None:
         if item is None:
             raise ValueError("Schedule entry not found.")
         _snapshot_class_occurrences(connection, class_id)
-        _exclude_fixed_class(connection, item)
         schedule_event_keys = (
             f"schedule:{row['id']}"
             for row in connection.execute(

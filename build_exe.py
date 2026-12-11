@@ -16,12 +16,16 @@ HIDDEN_IMPORTS = (
     "tkcalendar",
     "edge_tts",
     "pyttsx3",
+    "pyttsx3.drivers",
+    "pyttsx3.drivers.sapi5",
     "pygame",
     "pystray",
+    "pystray._win32",
     "plyer",
+    "plyer.platforms.win.notification",
     "speech_recognition",
+    "babel.numbers",
     "apscheduler.schedulers.background",
-    "pyttsx3.drivers.sapi5",
 )
 
 

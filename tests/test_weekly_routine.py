@@ -11,6 +11,27 @@ from main import LIFE_TIME_BLOCKS, StudyPlannerApp, _schedule_recurrence_badge
 from scheduler_voice import VoiceNotifier
 
 
+def add_fixed_class_fixture() -> dict:
+    class_id = database.add_weekly_class(
+        "Recurring test class",
+        "Test instructor",
+        "Test room",
+        5,
+        "09:30",
+        "10:20",
+    )
+    with database._connect() as connection:
+        connection.execute(
+            "UPDATE weekly_classes SET is_fixed_class=1 WHERE id=?",
+            (class_id,),
+        )
+    return next(
+        item
+        for item in database.get_weekly_classes()
+        if int(item["id"]) == class_id
+    )
+
+
 class WeeklyRoutineDatabaseTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temporary_directory = tempfile.TemporaryDirectory()
@@ -23,11 +44,7 @@ class WeeklyRoutineDatabaseTests(unittest.TestCase):
         self.temporary_directory.cleanup()
 
     def test_exact_time_overlaps_are_saved_for_classes_and_task_schedules(self) -> None:
-        fixed_class = next(
-            item
-            for item in database.get_weekly_classes()
-            if item.get("is_fixed_class")
-        )
+        fixed_class = add_fixed_class_fixture()
         today = date.today()
         days_ahead = (int(fixed_class["weekday"]) - today.weekday()) % 7
         event_day = today + timedelta(days=days_ahead)
@@ -148,11 +165,7 @@ class WeeklyRoutineDatabaseTests(unittest.TestCase):
         self.assertEqual(next_week_occurrence["status"], "pending")
 
     def test_fixed_class_edit_is_preserved_without_reseeding_original(self) -> None:
-        fixed_class = next(
-            item
-            for item in database.get_weekly_classes()
-            if item.get("is_fixed_class")
-        )
+        fixed_class = add_fixed_class_fixture()
 
         database.add_weekly_class(
             "Edited fixed course",
@@ -186,11 +199,7 @@ class WeeklyRoutineDatabaseTests(unittest.TestCase):
         )
 
     def test_fixed_class_delete_removes_row_and_alarm_state_permanently(self) -> None:
-        fixed_class = next(
-            item
-            for item in database.get_weekly_classes()
-            if item.get("is_fixed_class")
-        )
+        fixed_class = add_fixed_class_fixture()
         today = date.today()
         days_ahead = (int(fixed_class["weekday"]) - today.weekday()) % 7
         event_day = today + timedelta(days=days_ahead)
@@ -280,11 +289,7 @@ class WeeklyRoutineDatabaseTests(unittest.TestCase):
         self.assertEqual(completed["checkin_status"], "completed")
 
     def test_scheduler_drops_fixed_class_alarm_after_delete_and_reload(self) -> None:
-        fixed_class = next(
-            item
-            for item in database.get_weekly_classes()
-            if item.get("is_fixed_class")
-        )
+        fixed_class = add_fixed_class_fixture()
         class_prefix = f"planner-alarm:class:{fixed_class['id']}:"
         notifier = VoiceNotifier()
         try:
@@ -361,11 +366,7 @@ class WeeklyRoutineActionTests(unittest.TestCase):
         app._show_error.assert_not_called()
 
     def test_editing_a_schedule_allows_overlap_with_a_fixed_class(self) -> None:
-        fixed_class = next(
-            item
-            for item in database.get_weekly_classes()
-            if item.get("is_fixed_class")
-        )
+        fixed_class = add_fixed_class_fixture()
         today = date.today()
         days_ahead = (int(fixed_class["weekday"]) - today.weekday()) % 7
         event_day = today + timedelta(days=days_ahead)
@@ -749,11 +750,7 @@ class WeeklyRoutineActionTests(unittest.TestCase):
         self.assertIn("সম্পন্ন হিসেবে", response)
 
     def test_explicit_voice_cancel_deletes_fixed_class(self) -> None:
-        fixed_class = next(
-            item
-            for item in database.get_weekly_classes()
-            if item.get("is_fixed_class")
-        )
+        fixed_class = add_fixed_class_fixture()
         today = date.today()
         days_ahead = (int(fixed_class["weekday"]) - today.weekday()) % 7 or 7
         event_day = today + timedelta(days=days_ahead)
@@ -796,7 +793,7 @@ class WeeklyRoutineActionTests(unittest.TestCase):
         result = app._on_global_mousewheel(event)
 
         self.assertEqual(result, "break")
-        app.weekly_canvas.yview_scroll.assert_called_once_with(1, "units")
+        app.weekly_canvas.yview_scroll.assert_called_once_with(4, "units")
 
     def test_shift_mousewheel_scrolls_weekly_matrix_horizontally(self) -> None:
         app = StudyPlannerApp.__new__(StudyPlannerApp)
@@ -816,7 +813,7 @@ class WeeklyRoutineActionTests(unittest.TestCase):
         result = app._on_global_shift_mousewheel(event)
 
         self.assertEqual(result, "break")
-        app.weekly_canvas.xview_scroll.assert_called_once_with(-1, "units")
+        app.weekly_canvas.xview_scroll.assert_called_once_with(-4, "units")
 
     def test_refresh_all_views_refreshes_schedule_tasks_dashboard_and_alarms(
         self,
@@ -922,7 +919,18 @@ class WeeklyRoutineActionTests(unittest.TestCase):
 
         callbacks[0]()
 
-        canvas.yview_scroll.assert_called_once_with(2, "units")
+        canvas.yview_scroll.assert_called_once_with(8, "units")
+
+    def test_registered_scrollable_frames_use_twenty_pixel_steps(self) -> None:
+        app = StudyPlannerApp.__new__(StudyPlannerApp)
+        app._scrollable_frames = []
+        scrollable = Mock()
+
+        app._register_scrollable_frame("Settings", scrollable)
+
+        scrollable._parent_canvas.configure.assert_called_once_with(
+            yscrollincrement=20
+        )
 
 
 if __name__ == "__main__":

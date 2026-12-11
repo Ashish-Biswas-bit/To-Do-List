@@ -15,7 +15,7 @@ A Python desktop app for managing classes, work, study, health, entertainment, h
 - All-day flexible tasks can be added to the AI task planner; timed and recurring items stay as schedule blocks.
 - Separate `Add/Edit Schedule` and `All Tasks` pages, with category filters, search, task completion, and edit/delete controls.
 - Attach checklist notes to any task or class from the schedule manager.
-- Seeded fixed university classes are stored as protected records and are not overwritten by AI planning.
+- New installations start with an empty schedule; users can add recurring classes, one-time events, and tasks to suit their own routine.
 - The AI Smart Planner works around classes and manually adjusted blocks. If the API is unavailable or not configured, the planner falls back to local priority ordering.
 - Configurable day/hour/minute alert lead times for classes, assignments, exams, study sessions, projects, and personal tasks.
 - APScheduler rebuilds one-time reminder jobs from SQLite at startup and after item or alert-setting changes. Reminders use the `Asia/Dhaka` timezone; date-only deadlines alert at 9:00 AM, and assignment reminders retain the same-day 6:00 PM alert.
@@ -23,7 +23,7 @@ A Python desktop app for managing classes, work, study, health, entertainment, h
 - Task schedules alarm at their start time and receive end-time Ash voice check-ins. Completion, incomplete status, and extensions are saved to task history; manual check-in buttons remain available.
 - Hands-free Ash Assistant supports Bangla, Banglish, and English schedule queries plus voice-based schedule add, edit, and cancel commands through the configured AI provider.
 - System-tray support, dark/light/system appearance modes, task deadlines, and quick notes/sub-tasks.
-- Persistent `%APPDATA%\StudyFlow` storage; database migrations and fixed-class seeding run when the app starts.
+- Persistent `%APPDATA%\StudyFlow` storage; database schema migrations run when the app starts.
 
 ## Requirements
 
@@ -45,7 +45,7 @@ python -m pip install -r requirements.txt
 python main.py
 ```
 
-On Windows, the app stores its database and runtime log in `%APPDATA%\StudyFlow`. On first startup, it copies an existing source-folder database into the persistent data directory with SQLite's backup API, preserving existing records before applying the normal schema migrations. Bundled read-only assets are resolved from the PyInstaller bundle; user data remains outside the executable.
+On Windows, the app stores its database and runtime log in `%APPDATA%\StudyFlow`. On first startup, it copies an existing source-folder database into the persistent data directory with SQLite's backup API, preserving existing records before applying the normal schema migrations. Fresh databases contain no preloaded schedule items. Bundled read-only assets are resolved from the PyInstaller bundle; user data remains outside the executable.
 
 ## Build a Windows executable
 
@@ -75,7 +75,7 @@ Configure Gemini, the female voice, Direct Mode, and microphone sensitivity in *
 | File                                     | Purpose                                                                         |
 | ---------------------------------------- | ------------------------------------------------------------------------------- |
 | [main.py](main.py)                       | Application startup, navigation, pages, and UI event handling                   |
-| [database.py](database.py)               | SQLite schema, migrations, fixed-class seeding, and persistence                 |
+| [database.py](database.py)               | SQLite schema, migrations, and persistence                                      |
 | [ai_planner.py](ai_planner.py)           | AI-assisted and offline daily study scheduling                                  |
 | [scheduler_voice.py](scheduler_voice.py) | Background reminders, desktop notifications, and speech                         |
 | [ash_assistant.py](ash_assistant.py)     | Google Gemini requests, voice intent classification, microphone capture, and assistant speech |

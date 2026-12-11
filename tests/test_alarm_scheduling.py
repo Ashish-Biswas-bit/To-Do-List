@@ -40,6 +40,26 @@ class AlarmSchedulingTests(unittest.TestCase):
         )
         return class_id, start
 
+    def _add_fixed_class(self) -> dict:
+        class_id = database.add_weekly_class(
+            "Recurring test class",
+            "Test instructor",
+            "Test room",
+            5,
+            "09:30",
+            "10:20",
+        )
+        with database._connect() as connection:
+            connection.execute(
+                "UPDATE weekly_classes SET is_fixed_class=1 WHERE id=?",
+                (class_id,),
+            )
+        return next(
+            item
+            for item in database.get_weekly_classes()
+            if int(item["id"]) == class_id
+        )
+
     def test_start_loads_class_jobs_with_configured_lead_time(self) -> None:
         database.set_settings(
             {
@@ -285,11 +305,7 @@ class AlarmSchedulingTests(unittest.TestCase):
         self.assertEqual(job.next_run_time, end)
 
     def test_fixed_class_schedule_does_not_get_end_time_checkin(self) -> None:
-        fixed_class = next(
-            item
-            for item in database.get_weekly_classes()
-            if item.get("is_fixed_class")
-        )
+        fixed_class = self._add_fixed_class()
         today = datetime.now(ZoneInfo("Asia/Dhaka")).date()
         days_ahead = (int(fixed_class["weekday"]) - today.weekday()) % 7 or 7
         event_day = today + timedelta(days=days_ahead)
@@ -345,11 +361,7 @@ class AlarmSchedulingTests(unittest.TestCase):
         callback.assert_called_once_with(schedule_id, task_id)
 
     def test_task_extension_moves_around_fixed_classes(self) -> None:
-        fixed_class = next(
-            item
-            for item in database.get_weekly_classes()
-            if item.get("is_fixed_class")
-        )
+        fixed_class = self._add_fixed_class()
         today = datetime.now(ZoneInfo("Asia/Dhaka")).date()
         days_ahead = (int(fixed_class["weekday"]) - today.weekday()) % 7
         event_day = today + timedelta(days=days_ahead)

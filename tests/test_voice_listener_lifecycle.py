@@ -16,6 +16,8 @@ def create_app() -> main.StudyPlannerApp:
     app._voice_stop = threading.Event()
     app._assistant_busy = threading.Event()
     app._voice_mic_lock = threading.Lock()
+    app._listener_start_lock = threading.Lock()
+    app._assistant_orb = None
     app.ash_enabled_flag = threading.Event()
     app.ash_enabled_flag.set()
     app._wake_restart_after_stop = False
@@ -150,6 +152,21 @@ class VoiceListenerLifecycleTests(unittest.TestCase):
             ],
         )
         self.assertFalse(hasattr(app, "_wake_restart_pending"))
+
+    @patch("main.threading.Thread")
+    def test_repeated_start_reuses_the_live_listener(
+        self, thread_factory: Mock
+    ) -> None:
+        app = create_app()
+        worker = Mock()
+        worker.is_alive.return_value = True
+        thread_factory.return_value = worker
+
+        app.start_voice_listener()
+        app.start_voice_listener()
+
+        thread_factory.assert_called_once()
+        worker.start.assert_called_once_with()
 
     @patch("main.threading.Thread")
     def test_restart_waits_for_previous_listener_to_release_microphone(
@@ -378,6 +395,42 @@ class VoiceListenerLifecycleTests(unittest.TestCase):
             heard_text="আজকের রুটিন কী?",
         )
         speak.assert_called_once_with(local_response, app._voice_stop)
+
+    def test_assistant_reply_uses_the_orb_instead_of_a_text_card(self) -> None:
+        app = create_app()
+        app.root = Mock()
+        app._show_assistant_orb = Mock()
+
+        app._show_assistant_card(
+            "This response stays spoken, not in a popup.",
+            heard_text="voice command",
+        )
+
+        app._show_assistant_orb.assert_called_once_with("thinking")
+
+    def test_assistant_status_drives_the_orb_state(self) -> None:
+        app = create_app()
+        app.root = Mock()
+        app._show_assistant_orb = Mock()
+
+        app._set_assistant_status("Ash: Speaking...")
+
+        app._show_assistant_orb.assert_called_once_with("speaking")
+
+    @patch("main.AssistantOrb")
+    def test_existing_orb_is_reused_instead_of_opening_another_window(
+        self, orb_factory: Mock
+    ) -> None:
+        app = create_app()
+        app.root = Mock()
+        existing_orb = Mock()
+        existing_orb.destroyed = False
+        app._assistant_orb = existing_orb
+
+        app._show_assistant_orb("thinking")
+
+        existing_orb.set_state.assert_called_once_with("thinking")
+        orb_factory.assert_not_called()
 
     def test_pending_summary_uses_local_database_answer_without_gemini_key(
         self,

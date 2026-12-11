@@ -69,6 +69,7 @@ _VOICE_CAPTURE_LOCK = threading.Lock()
 _VOICE_SPEECH_ACTIVE = threading.Event()
 _VOICE_CAPTURE_BLOCKED_UNTIL = 0.0
 _MICROPHONE_SESSION_LOCK = threading.Lock()
+_WAKE_LISTENER_LOCK = threading.Lock()
 _ACTIVE_WAKE_STREAM_LOCK = threading.Lock()
 _ACTIVE_WAKE_STREAM: Any | None = None
 _INVALID_TRANSCRIPT_PATTERN = re.compile(
@@ -3626,7 +3627,7 @@ def _print_heard(transcript: str) -> None:
         print(f"[Ash Heard]: {safe_transcript}", flush=True)
 
 
-def listen_for_wake_word(
+def _listen_for_wake_word_impl(
     stop_event: threading.Event,
     busy_event: threading.Event,
     microphone_lock: threading.Lock,
@@ -3758,6 +3759,36 @@ def listen_for_wake_word(
         with _ACTIVE_WAKE_STREAM_LOCK:
             if _ACTIVE_WAKE_STREAM is wake_stream:
                 _ACTIVE_WAKE_STREAM = None
+
+
+def listen_for_wake_word(
+    stop_event: threading.Event,
+    busy_event: threading.Event,
+    microphone_lock: threading.Lock,
+    on_wake: Any,
+    on_error: Any,
+    on_heard: Any | None = None,
+    direct_mode_enabled: Callable[[], bool] | None = None,
+    on_listening: Callable[[], None] | None = None,
+    listener_enabled: Callable[[], bool] | None = None,
+) -> None:
+    if not _WAKE_LISTENER_LOCK.acquire(blocking=False):
+        LOGGER.warning("Ignoring duplicate Ash wake-listener request.")
+        return
+    try:
+        _listen_for_wake_word_impl(
+            stop_event,
+            busy_event,
+            microphone_lock,
+            on_wake,
+            on_error,
+            on_heard,
+            direct_mode_enabled,
+            on_listening,
+            listener_enabled,
+        )
+    finally:
+        _WAKE_LISTENER_LOCK.release()
 
 
 def listen_after_wake(
@@ -4029,8 +4060,10 @@ def _speak_reply(text: str, stop_event: threading.Event) -> None:
 
 def speak_reply(text: str, stop_event: threading.Event) -> None:
     global _VOICE_CAPTURE_BLOCKED_UNTIL
-    stop_speech()
-    with _SPEAK_REPLY_LOCK:
+    if not _SPEAK_REPLY_LOCK.acquire(blocking=False):
+        LOGGER.warning("Ignoring a duplicate Ash speech request.")
+        return
+    try:
         stop_speech()
         _VOICE_SPEECH_ACTIVE.set()
         try:
@@ -4039,6 +4072,8 @@ def speak_reply(text: str, stop_event: threading.Event) -> None:
             with _VOICE_CAPTURE_LOCK:
                 _VOICE_CAPTURE_BLOCKED_UNTIL = time_module.monotonic() + 1.2
             _VOICE_SPEECH_ACTIVE.clear()
+    finally:
+        _SPEAK_REPLY_LOCK.release()
 
 
 def initialize_audio() -> bool:

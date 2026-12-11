@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import calendar as month_calendar
+import ctypes
 import logging
+import math
 import os
 import re
 import sys
@@ -16,7 +18,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from tkinter import TclError, filedialog
-from typing import Any, Protocol
+from typing import Any, Callable, Protocol
 
 import customtkinter as ctk
 import pystray
@@ -46,6 +48,9 @@ if sys.platform == "win32":
 
 
 APP_TITLE = APP_NAME
+SINGLE_INSTANCE_MUTEX_NAME = "StudyFlow_SingleInstance_Mutex_v1"
+ERROR_ALREADY_EXISTS = 183
+_SINGLE_INSTANCE_MUTEX: object | None = None
 PAGE_NAMES = (
     "Weekly Routine",
     "Dashboard",
@@ -57,6 +62,8 @@ PAGE_NAMES = (
 )
 LOGGER = logging.getLogger(__name__)
 CARD_SURFACE = ("#F8FAFC", "#1E293B")
+SCROLL_INCREMENT = 20
+MOUSEWHEEL_UNITS_PER_NOTCH = 4
 
 
 def _version_tuple(value: str) -> tuple[int, int, int]:
@@ -94,6 +101,45 @@ def _fetch_latest_release() -> tuple[str, str]:
         raise ValueError("The latest GitHub release has an invalid page URL.")
     _version_tuple(tag_name)
     return tag_name, release_url
+
+
+def _activate_existing_instance() -> None:
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    user32.FindWindowW.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p]
+    user32.FindWindowW.restype = ctypes.c_void_p
+    user32.ShowWindow.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    user32.SetForegroundWindow.argtypes = [ctypes.c_void_p]
+    window = user32.FindWindowW(None, APP_TITLE)
+    if window:
+        user32.ShowWindow(window, 9)
+        user32.SetForegroundWindow(window)
+
+
+def _acquire_single_instance() -> bool:
+    global _SINGLE_INSTANCE_MUTEX
+    if sys.platform != "win32":
+        return True
+    if _SINGLE_INSTANCE_MUTEX is not None:
+        return True
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateMutexW.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_int,
+        ctypes.c_wchar_p,
+    ]
+    kernel32.CreateMutexW.restype = ctypes.c_void_p
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    ctypes.set_last_error(0)
+    mutex = kernel32.CreateMutexW(None, False, SINGLE_INSTANCE_MUTEX_NAME)
+    if not mutex:
+        raise ctypes.WinError(ctypes.get_last_error())
+    if ctypes.get_last_error() == ERROR_ALREADY_EXISTS:
+        _activate_existing_instance()
+        kernel32.CloseHandle(mutex)
+        return False
+    _SINGLE_INSTANCE_MUTEX = mutex
+    return True
 
 
 class _TrayIcon(Protocol):
@@ -260,6 +306,233 @@ class _TimeInput:
         self.widget.grid(**kwargs)
 
 
+class AssistantOrb:
+    WIDTH = 130
+    HEIGHT = 130
+    COLORS = ("#06B6D4", "#3B82F6", "#8B5CF6", "#EC4899")
+
+    def __init__(
+        self,
+        master: ctk.CTk,
+        on_stop: Callable[[], None],
+        on_destroy: Callable[[AssistantOrb], None],
+    ) -> None:
+        self.window = ctk.CTkToplevel(master)
+        self.window.title("Ash Voice Orb")
+        self.window.overrideredirect(True)
+        self.window.attributes("-topmost", True)
+        self.window.configure(fg_color="#010101")
+        try:
+            self.window.attributes("-transparentcolor", "#010101")
+        except TclError:
+            LOGGER.debug("Transparent-key orb windows are unavailable.")
+        self.window.attributes("-alpha", 1.0)
+        self._on_stop = on_stop
+        self._on_destroy = on_destroy
+        self._destroyed = False
+        self._state = "listening"
+        self._phase = 0.0
+        self._animation_after_id: str | None = None
+        self._fade_after_id: str | None = None
+        self._fade_step = 0
+
+        self.canvas = tk.Canvas(
+            self.window,
+            width=self.WIDTH,
+            height=self.HEIGHT,
+            bg="#010101",
+            bd=0,
+            highlightthickness=0,
+        )
+        self.canvas.pack()
+        self.state_label = ctk.CTkLabel(
+            self.window,
+            text="Listening...",
+            width=96,
+            height=23,
+            corner_radius=12,
+            fg_color="#0F172A",
+            text_color="#E2E8F0",
+            font=ctk.CTkFont(size=10, weight="bold"),
+        )
+        self.state_label.pack(pady=(1, 5))
+        for widget in (self.window, self.canvas, self.state_label):
+            widget.bind("<Button-1>", self._stop_from_click)
+        self.window.protocol("WM_DELETE_WINDOW", self._on_stop)
+
+        screen_width = master.winfo_screenwidth()
+        screen_height = master.winfo_screenheight()
+        window_width = 160
+        window_height = 163
+        x = max(screen_width - window_width - 18, 0)
+        y = max(screen_height - window_height - 45, 0)
+        self.window.geometry(f"{window_width}x{window_height}+{x}+{y}")
+        self.set_state("listening")
+
+    @property
+    def destroyed(self) -> bool:
+        return self._destroyed
+
+    def _stop_from_click(self, _event: object) -> str:
+        self._on_stop()
+        return "break"
+
+    def set_state(self, state: str) -> None:
+        if self._destroyed:
+            return
+        self._cancel_fade()
+        self._state = (
+            state
+            if state in {"listening", "thinking", "speaking", "error"}
+            else "listening"
+        )
+        label = {
+            "listening": "Listening...",
+            "thinking": "Thinking...",
+            "speaking": "Speaking...",
+            "error": "Try again",
+        }[self._state]
+        self.state_label.configure(text=label)
+        self.window.deiconify()
+        self.window.attributes("-alpha", 1.0)
+        if self._animation_after_id is None:
+            self._animate()
+
+    def _animate(self) -> None:
+        if self._destroyed:
+            return
+        self._animation_after_id = None
+        self._phase += 0.11
+        canvas = self.canvas
+        canvas.delete("orb")
+        center = self.WIDTH / 2
+        pulse = (math.sin(self._phase) + 1.0) / 2.0
+        if self._state == "listening":
+            base_radius = 33.0 + pulse * 3.0
+            wave_size = 1.7
+            rotation = self._phase * 9.0
+        elif self._state == "speaking":
+            base_radius = 32.0 + pulse * 5.0
+            wave_size = 5.0 + pulse * 4.0
+            rotation = self._phase * 38.0
+        else:
+            base_radius = 34.0
+            wave_size = 2.5
+            rotation = self._phase * 52.0
+
+        for index, color in enumerate(self.COLORS):
+            radius = base_radius + index * 4.0
+            canvas.create_oval(
+                center - radius,
+                center - radius,
+                center + radius,
+                center + radius,
+                outline=color,
+                width=2 if index else 3,
+                tags="orb",
+            )
+            canvas.create_arc(
+                center - 49,
+                center - 49,
+                center + 49,
+                center + 49,
+                start=(rotation + index * 91) % 360,
+                extent=48 + pulse * 12,
+                style="arc",
+                outline=color,
+                width=4,
+                tags="orb",
+            )
+
+        wave_points: list[float] = []
+        for point in range(97):
+            angle = (2 * math.pi * point) / 96
+            radius = 24.0 + wave_size * math.sin(5 * angle - rotation / 20)
+            wave_points.extend(
+                (center + radius * math.cos(angle), center + radius * math.sin(angle))
+            )
+        canvas.create_line(
+            *wave_points,
+            fill=self.COLORS[1 if self._state != "error" else 3],
+            width=3,
+            smooth=True,
+            tags="orb",
+        )
+        core_radius = 16.0 + pulse * (3.0 if self._state != "thinking" else 1.0)
+        canvas.create_oval(
+            center - core_radius,
+            center - core_radius,
+            center + core_radius,
+            center + core_radius,
+            fill="#2563EB",
+            outline="#67E8F9",
+            width=2,
+            tags="orb",
+        )
+        canvas.create_oval(
+            center - 8,
+            center - 8,
+            center + 8,
+            center + 8,
+            fill="#E0F2FE",
+            outline="",
+            tags="orb",
+        )
+        self._animation_after_id = self.window.after(33, self._animate)
+
+    def fade_out(self, duration_ms: int = 500) -> None:
+        if self._destroyed:
+            return
+        self._cancel_fade()
+        self._fade_step = 0
+        self._fade_steps = max(1, duration_ms // 50)
+        self._fade_interval = max(1, duration_ms // self._fade_steps)
+        self._fade_after_id = self.window.after(
+            self._fade_interval,
+            self._fade_next,
+        )
+
+    def _fade_next(self) -> None:
+        if self._destroyed:
+            return
+        self._fade_after_id = None
+        self._fade_step += 1
+        alpha = max(0.0, 1.0 - self._fade_step / self._fade_steps)
+        self.window.attributes("-alpha", alpha)
+        if self._fade_step >= self._fade_steps:
+            self.destroy()
+        else:
+            self._fade_after_id = self.window.after(
+                self._fade_interval,
+                self._fade_next,
+            )
+
+    def _cancel_fade(self) -> None:
+        if self._fade_after_id is not None:
+            try:
+                self.window.after_cancel(self._fade_after_id)
+            except TclError:
+                LOGGER.debug("Could not cancel the orb fade callback.")
+            self._fade_after_id = None
+
+    def destroy(self) -> None:
+        if self._destroyed:
+            return
+        self._destroyed = True
+        self._cancel_fade()
+        if self._animation_after_id is not None:
+            try:
+                self.window.after_cancel(self._animation_after_id)
+            except TclError:
+                LOGGER.debug("Could not cancel the orb animation callback.")
+            self._animation_after_id = None
+        try:
+            self.window.destroy()
+        except TclError:
+            LOGGER.debug("Orb window was already closed.")
+        self._on_destroy(self)
+
+
 class StudyPlannerApp:
     def __init__(self) -> None:
         ctk.set_appearance_mode("System")
@@ -286,14 +559,14 @@ class StudyPlannerApp:
         self._wake_stop = threading.Event()
         self._assistant_busy = threading.Event()
         self._voice_mic_lock = threading.Lock()
+        self._listener_start_lock = threading.Lock()
         self._voice_stop = threading.Event()
         self.listener_generation = 0
         self._wake_thread: threading.Thread | None = None
         self._wake_restart_after_stop = False
         self._wake_restart_attempts = 0
         self._wake_restart_delay_ms = 100
-        self._assistant_card: ctk.CTkToplevel | None = None
-        self._assistant_heard_generation = 0
+        self._assistant_orb: AssistantOrb | None = None
         self._editing_task_id: int | None = None
         self._schedule_revision = 0
         self._schedule_lock = threading.Lock()
@@ -430,17 +703,6 @@ class StudyPlannerApp:
         self.page_host.grid_rowconfigure(0, weight=1)
         self.page_host.grid_columnconfigure(0, weight=1)
         self.pages: dict[str, ctk.CTkFrame] = {}
-        self.assistant_heard_label = ctk.CTkLabel(
-            self.main_area,
-            text="",
-            corner_radius=8,
-            fg_color=("#F1F5F9", "#1E293B"),
-            text_color=("#475569", "#CBD5E1"),
-            font=ctk.CTkFont(size=10),
-            wraplength=360,
-            padx=10,
-            pady=6,
-        )
         self.clock_label.configure(text=datetime.now().strftime("%A, %B %d"))
 
     def _new_page(self, name: str) -> ctk.CTkFrame:
@@ -485,6 +747,7 @@ class StudyPlannerApp:
     def _register_scrollable_frame(
         self, page_name: str, scrollable: ctk.CTkScrollableFrame
     ) -> None:
+        scrollable._parent_canvas.configure(yscrollincrement=SCROLL_INCREMENT)
         self._scrollable_frames.append((page_name, scrollable))
 
     def _on_global_mousewheel(self, event: Any) -> str | None:
@@ -510,7 +773,7 @@ class StudyPlannerApp:
             if left <= pointer_x < right and top <= pointer_y < bottom:
                 target = scrollable
                 break
-        units = int(-1 * (event.delta / 120))
+        units = int(-1 * (event.delta / 120)) * MOUSEWHEEL_UNITS_PER_NOTCH
         if target is not None and units:
             try:
                 first, last = target._parent_canvas.yview()
@@ -562,7 +825,7 @@ class StudyPlannerApp:
             return None
         pointer_x = int(event.x_root)
         pointer_y = int(event.y_root)
-        units = int(-1 * (event.delta / 120))
+        units = int(-1 * (event.delta / 120)) * MOUSEWHEEL_UNITS_PER_NOTCH
         if not units or not self._weekly_canvas_contains_pointer(
             pointer_x, pointer_y
         ):
@@ -645,8 +908,8 @@ class StudyPlannerApp:
             background=self.root._apply_appearance_mode(self.page_background),
             borderwidth=0,
             highlightthickness=0,
-            xscrollincrement=18,
-            yscrollincrement=18,
+            xscrollincrement=SCROLL_INCREMENT,
+            yscrollincrement=SCROLL_INCREMENT,
         )
         self.weekly_vertical_scrollbar = ctk.CTkScrollbar(
             page,
@@ -879,7 +1142,7 @@ class StudyPlannerApp:
         ).grid(row=0, column=0, columnspan=6, padx=12, pady=(9, 2), sticky="w")
         self.class_course = ctk.CTkEntry(
             parent,
-            placeholder_text="e.g., Compiler Design / Finish AI Assignment / Client Meeting",
+            placeholder_text="e.g., Study session / Finish report / Client meeting",
         )
         self.class_course.grid(
             row=1, column=0, columnspan=6, padx=10, pady=4, sticky="ew"
@@ -924,7 +1187,7 @@ class StudyPlannerApp:
             row=3, column=2, columnspan=2, padx=4, pady=3, sticky="w"
         )
         self.class_context = ctk.CTkEntry(
-            parent, placeholder_text="Instructor & Room · e.g., Tasin Sir · Room 302"
+            parent, placeholder_text="Instructor, room, or other details (optional)"
         )
         self.class_context.grid(
             row=4, column=0, columnspan=6, padx=10, pady=4, sticky="ew"
@@ -1070,10 +1333,10 @@ class StudyPlannerApp:
         )
         category = _canonical_category(category)
         if category == "Class / Academic":
-            placeholder = "Instructor & Room · e.g., Tasin Sir · Room 302"
+            placeholder = "Instructor, room, or other details (optional)"
         elif category == "Assignment / Deadline":
             placeholder = (
-                "Course / Submission Details · e.g., Compiler Design Lab Report - "
+                "Course / Submission Details · e.g., Course Report - "
                 "Submit on Portal"
             )
         else:
@@ -3833,6 +4096,10 @@ class StudyPlannerApp:
             )
 
     def start_voice_listener(self) -> None:
+        with self._listener_start_lock:
+            self._start_voice_listener_locked()
+
+    def _start_voice_listener_locked(self) -> None:
         if not self.ash_voice_enabled or self._closing:
             return
         self.ash_enabled_flag.set()
@@ -3920,14 +4187,9 @@ class StudyPlannerApp:
                 stop_event=stop_event,
             )
 
-        def on_heard(transcript: str) -> None:
+        def on_heard(_transcript: str) -> None:
             if self._listener_is_active(generation, stop_event):
                 self._wake_restart_attempts = 0
-                self._on_assistant_heard(
-                    transcript,
-                    generation=generation,
-                    stop_event=stop_event,
-                )
 
         try:
             ash_assistant.listen_for_wake_word(
@@ -4741,47 +5003,6 @@ class StudyPlannerApp:
             allow_stopped=True,
         )
 
-    def _on_assistant_heard(
-        self,
-        transcript: str,
-        *,
-        generation: int | None = None,
-        stop_event: threading.Event | None = None,
-    ) -> None:
-        if generation is None:
-            generation = getattr(self, "listener_generation", 0)
-            stop_event = self._wake_stop
-        self._run_for_listener(
-            generation,
-            lambda heard=transcript: self._show_assistant_heard(heard),
-            stop_event=stop_event,
-        )
-
-    def _show_assistant_heard(self, transcript: str) -> None:
-        if self._closing:
-            return
-        self._assistant_heard_generation += 1
-        generation = self._assistant_heard_generation
-        if transcript.startswith("Transcription failed:"):
-            message = transcript
-        else:
-            message = f'Heard: "{transcript[:150]}"'
-        self.assistant_heard_label.configure(text=message[:160])
-        self.assistant_heard_label.place(
-            relx=0.985, rely=0.975, anchor="se"
-        )
-        self.root.after(
-            2500,
-            lambda selected=generation: self._hide_assistant_heard(selected),
-        )
-
-    def _hide_assistant_heard(self, generation: int) -> None:
-        if (
-            generation == self._assistant_heard_generation
-            and not self._closing
-        ):
-            self.assistant_heard_label.place_forget()
-
     def _set_assistant_status(self, message: str) -> None:
         if not self._closing and hasattr(self, "assistant_status"):
             if message.startswith("Ash: Listening"):
@@ -4820,6 +5041,17 @@ class StudyPlannerApp:
                     text_color=("#CBD5E1", "#CBD5E1"),
                     fg_color=("#334155", "#334155"),
                 )
+            if hasattr(self, "root"):
+                if message.startswith(("Ash: Listening", "Ash: Ask now")):
+                    self._show_assistant_orb("listening")
+                elif message.startswith("Ash: Thinking"):
+                    self._show_assistant_orb("thinking")
+                elif message.startswith("Ash: Speaking"):
+                    self._show_assistant_orb("speaking")
+                elif message == "Ash: Error":
+                    self._show_assistant_orb("error")
+                elif message in {"Ash: Off", "Ash: Idle", "Voice stopped"}:
+                    self._hide_assistant_orb()
 
     def _restore_assistant_status(self) -> None:
         if not self.ash_voice_enabled:
@@ -4833,6 +5065,36 @@ class StudyPlannerApp:
         else:
             status = "Ash: Idle"
         self._set_assistant_status(status)
+        self._schedule_assistant_orb_fade()
+
+    def _show_assistant_orb(self, state: str) -> None:
+        if self._closing or not hasattr(self, "root"):
+            return
+        orb = self._assistant_orb
+        if orb is not None and not orb.destroyed:
+            orb.set_state(state)
+            return
+        self._assistant_orb = AssistantOrb(
+            self.root,
+            self._stop_assistant_voice,
+            self._on_assistant_orb_destroyed,
+        )
+        self._assistant_orb.set_state(state)
+
+    def _on_assistant_orb_destroyed(self, orb: AssistantOrb) -> None:
+        if self._assistant_orb is orb:
+            self._assistant_orb = None
+
+    def _hide_assistant_orb(self) -> None:
+        orb = self._assistant_orb
+        self._assistant_orb = None
+        if orb is not None:
+            orb.destroy()
+
+    def _schedule_assistant_orb_fade(self) -> None:
+        orb = self._assistant_orb
+        if orb is not None:
+            orb.fade_out(500)
 
     def _show_assistant_card(
         self,
@@ -4842,59 +5104,14 @@ class StudyPlannerApp:
     ) -> None:
         if self._closing:
             return
-        if self._assistant_card is not None:
-            try:
-                self._assistant_card.destroy()
-            except Exception:
-                LOGGER.debug("Could not close the previous Ash card.")
-        card = ctk.CTkToplevel(self.root)
-        self._assistant_card = card
-        card.title("Ash Assistant" if not error else "Ash Assistant · Error")
-        card_height = 320 if heard_text else 270
-        card.geometry(f"390x{card_height}")
-        card.transient(self.root)
-        card.attributes("-topmost", True)
-        card.update_idletasks()
-        x = self.root.winfo_rootx() + self.root.winfo_width() - 410
-        y = self.root.winfo_rooty() + self.root.winfo_height() - card_height - 30
-        card.geometry(f"+{max(x, 0)}+{max(y, 0)}")
-
-        def dismiss_card() -> None:
-            if self._assistant_card is card:
-                self._assistant_card = None
-            card.destroy()
-
-        card.protocol("WM_DELETE_WINDOW", dismiss_card)
-        ctk.CTkLabel(
-            card,
-            text="Ash Assistant" if not error else "Ash Assistant · Error",
-            font=ctk.CTkFont(size=16, weight="bold"),
-        ).pack(anchor="w", padx=16, pady=(14, 7))
-        if heard_text:
-            ctk.CTkLabel(
-                card,
-                text=f'আপনি বলেছেন: "{heard_text.strip()}"',
-                font=ctk.CTkFont(size=10),
-                text_color=("#64748B", "#94A3B8"),
-                wraplength=350,
-                justify="left",
-                anchor="w",
-            ).pack(fill="x", padx=16, pady=(0, 5))
-        ctk.CTkLabel(
-            card,
-            text=message,
-            wraplength=350,
-            justify="left",
-            anchor="nw",
-        ).pack(fill="both", expand=True, padx=16, pady=7)
-        ctk.CTkButton(
-            card,
-            text="Dismiss" if error else "Stop Voice",
-            command=dismiss_card if error else self._stop_assistant_voice,
-        ).pack(anchor="e", padx=16, pady=(5, 14))
+        del message, heard_text
+        self._show_assistant_orb("error" if error else "thinking")
 
     def _stop_assistant_voice(self) -> None:
-        self._voice_stop.set()
+        if self._assistant_busy.is_set():
+            self._voice_stop.set()
+        else:
+            self._voice_stop.clear()
         ash_assistant.stop_speech()
         self._set_assistant_status("Voice stopped")
 
@@ -5567,6 +5784,7 @@ class StudyPlannerApp:
         if self._closing:
             return
         self._closing = True
+        self._hide_assistant_orb()
         self._wake_stop.set()
         self._voice_stop.set()
         self._task_checkin_stop.set()
@@ -5583,6 +5801,8 @@ class StudyPlannerApp:
 
 
 def main() -> None:
+    if not _acquire_single_instance():
+        sys.exit(0)
     log_path = database.DB_PATH.parent / "study_planner.log"
     log_path.parent.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(
